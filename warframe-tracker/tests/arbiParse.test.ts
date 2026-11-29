@@ -34,6 +34,26 @@ test('arbitration events from real EE.log lines', () => {
     ),
     { t: 996.972, type: 'drone', id: '5987' }
   )
+  assert.deepEqual(
+    ev(
+      '1136.731 AI [Info]: OnAgentCreated /Npc/CorpusEliteShieldDroneAgent10 Live 10 Spawned 8 Ticking 8'
+    ),
+    { t: 1136.731, type: 'drone', id: 'agent10' }
+  )
+  assert.deepEqual(
+    ev(
+      '1118.125 Script [Info]: ThemedSquadOverlay.lua: Host loading {"name":"SolNode64_EliteAlert"} with MissionInfo: '
+    ),
+    { t: 1118.125, type: 'loaded', node: 'SolNode64', role: 'host' }
+  )
+  assert.equal(
+    ev('1378.656 Script [Info]: TerritoryMission.lua: Players won - rewarding items')?.type,
+    'round'
+  )
+  assert.deepEqual(
+    ev('!2986.213 Script [Info]: TerritoryMission.lua: Players won - rewarding items'),
+    { t: 2986.213, type: 'round' }
+  )
   assert.equal(ev('152.507 Script [Info]: EndOfMatch.lua: Mission Succeeded'), null)
   assert.equal(ev('1013.938 Sys [Info]: MISSION_SCORE SolNode146 0x000003BF')?.type, 'ended')
   assert.equal(ev('1029.951 Sys [Info]: ExitState: Loading')?.type, 'loading')

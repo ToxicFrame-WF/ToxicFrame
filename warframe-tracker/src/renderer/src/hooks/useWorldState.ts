@@ -1,36 +1,48 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+
+// One world-state poll for the whole window: every hook user shares this store and its timer.
+let current: WorldState | null = null
+let users = 0
+let poll: ReturnType<typeof setInterval> | undefined
+let atEnd: ReturnType<typeof setTimeout> | undefined
+const listeners = new Set<() => void>()
+
+function loadWorld(): void {
+  window.api
+    .getWorldState()
+    .then((d) => {
+      if (!d || !users) return
+      current = d
+      listeners.forEach((l) => l())
+      // reload as soon as the next cycle (Earth, Vallis, …) ends, so no timer sits at "—"
+      const ends = [d.cetus, d.vallis, d.cambion, d.zariman, d.duviri]
+        .map((c) => (c ? new Date(c.expiry).getTime() - Date.now() : Infinity))
+        .filter((ms) => ms > 0)
+      clearTimeout(atEnd)
+      const next = Math.min(...ends)
+      if (next < 60_000) atEnd = setTimeout(loadWorld, next + 1500)
+    })
+    .catch(() => {})
+}
+
+function subscribeWorld(l: () => void): () => void {
+  listeners.add(l)
+  if (users++ === 0) {
+    loadWorld()
+    poll = setInterval(loadWorld, 60_000)
+  }
+  return () => {
+    listeners.delete(l)
+    if (--users === 0) {
+      clearInterval(poll)
+      clearTimeout(atEnd)
+    }
+  }
+}
 
 // World state refreshes every minute (the main process caches it for a minute as well).
 export function useWorldState(): WorldState | null {
-  const [ws, setWs] = useState<WorldState | null>(null)
-  useEffect(() => {
-    let alive = true
-    let atEnd: ReturnType<typeof setTimeout> | undefined
-    const load = (): void => {
-      window.api
-        .getWorldState()
-        .then((d) => {
-          if (!alive || !d) return
-          setWs(d)
-          // reload as soon as the next cycle (Earth, Vallis, …) ends, so no timer sits at "—"
-          const ends = [d.cetus, d.vallis, d.cambion, d.zariman, d.duviri]
-            .map((c) => (c ? new Date(c.expiry).getTime() - Date.now() : Infinity))
-            .filter((ms) => ms > 0)
-          clearTimeout(atEnd)
-          const next = Math.min(...ends)
-          if (next < 60_000) atEnd = setTimeout(load, next + 1500)
-        })
-        .catch(() => {})
-    }
-    load()
-    const t = setInterval(load, 60_000)
-    return () => {
-      alive = false
-      clearInterval(t)
-      clearTimeout(atEnd)
-    }
-  }, [])
-  return ws
+  return useSyncExternalStore(subscribeWorld, () => current)
 }
 
 // Ticks once a second (or every `ms`) so countdowns stay live. Keep it low in the tree: every

@@ -4,7 +4,8 @@ import { recordRivenSnapshot } from './rivenHistory'
 
 // One place that asks warframe.market for riven auctions (used by the Finder page and the riven
 // overlay). Legacy v1 route, no login needed (checked live 2026-11-26). Rate limit: wfmFetch;
-// results are cached 60 s per weapon so repeated filter changes never hit the API.
+// results are cached 10 minutes per weapon so repeated filter changes never hit the API (so the
+// sniper, which asks every 60 s, sees a weapon's listings up to 10 minutes old).
 export interface Listing {
   id: string
   price: number

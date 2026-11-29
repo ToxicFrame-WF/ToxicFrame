@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
+import { voidTraceIcon } from '../apiCache'
 
 // The game's Void Traces icon (a drawn one if it can't be loaded).
-let traceIcon: Promise<string | null> | null = null // one lookup for every card
 export default function VoidTraceIcon({ small }: { small?: boolean }): React.JSX.Element {
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    ;(traceIcon ??= window.api.getVoidTraceIcon().catch(() => null)).then(setSrc)
+    voidTraceIcon().then(setSrc)
   }, [])
   const size = small ? 'h-4 w-4' : 'h-7 w-7'
 

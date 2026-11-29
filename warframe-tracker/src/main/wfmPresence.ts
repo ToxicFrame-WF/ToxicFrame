@@ -1,4 +1,4 @@
-import { execFile } from 'child_process'
+import { isWarframeRunning } from './foreground'
 import { getWfmSlug, getWfmStatus, getWfmToken } from './wfmAccount'
 import { WFM_USER_AGENT, wfmFetch } from './wfm'
 
@@ -131,30 +131,13 @@ export function stopPresence(): void {
 }
 
 // Auto: while Warframe runs the status is "in game", otherwise the status you picked.
-// shortcut: checks the process list every 15 s (tasklist, or pgrep on Linux);
-// macOS never sees the game as running.
+// shortcut: checks the process list every 15 s (see foreground.ts).
 let autoTimer: ReturnType<typeof setInterval> | undefined
 let manual: WfmPresence = 'online'
 let lastRunning: boolean | undefined
 
-function isGameRunning(): Promise<boolean> {
-  if (process.platform === 'linux')
-    return new Promise(
-      (resolve) => execFile('pgrep', ['-f', 'Warframe.x64.exe'], (err) => resolve(!err)) // exit 1 = no match
-    )
-  if (process.platform !== 'win32') return Promise.resolve(false)
-  return new Promise((resolve) =>
-    execFile(
-      'tasklist',
-      ['/FI', 'IMAGENAME eq Warframe.x64.exe', '/NH'],
-      { windowsHide: true },
-      (err, stdout) => resolve(!err && /Warframe\.x64\.exe/i.test(stdout))
-    )
-  )
-}
-
 async function autoTick(): Promise<void> {
-  const running = await isGameRunning()
+  const running = await isWarframeRunning()
   if (running === lastRunning) return // only act when the game starts or stops
   lastRunning = running
   try {

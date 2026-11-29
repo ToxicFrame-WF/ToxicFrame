@@ -4,6 +4,7 @@ import { useItemMeta } from '../hooks/useItemMeta'
 import { useSettings } from '../settings'
 import PlatIcon from './PlatIcon'
 import Pic from './Pic'
+import Icon from './Icon'
 
 type Tab = 'sell' | 'buy'
 
@@ -13,46 +14,9 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   offline: { label: 'Offline', cls: 'border-slate-500/60 bg-slate-600/25 text-slate-300' }
 }
 
-const SearchIcon = (): React.JSX.Element => (
-  <svg
-    viewBox="0 0 20 20"
-    className="h-5 w-5"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-  >
-    <circle cx="8.5" cy="8.5" r="5.5" />
-    <path d="M13 13l4.5 4.5" />
-  </svg>
-)
-const RefreshIcon = (): React.JSX.Element => (
-  <svg
-    viewBox="0 0 20 20"
-    className="h-5 w-5"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M16.5 8A6.5 6.5 0 0 0 4.7 6M3.5 12a6.5 6.5 0 0 0 11.8 2" />
-    <path d="M16.5 3.5V8H12M3.5 16.5V12H8" />
-  </svg>
-)
-const CopyIcon = (): React.JSX.Element => (
-  <svg
-    viewBox="0 0 20 20"
-    className="h-4 w-4"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    strokeLinejoin="round"
-  >
-    <rect x="7" y="7" width="9" height="9" rx="1.5" />
-    <path d="M13 4.5V4a1 1 0 0 0-1-1H4.5a1 1 0 0 0-1 1v7.5a1 1 0 0 0 1 1H5" />
-  </svg>
-)
+const SearchIcon = (): React.JSX.Element => <Icon name="search" size={20} />
+const RefreshIcon = (): React.JSX.Element => <Icon name="refresh" size={20} />
+const CopyIcon = (): React.JSX.Element => <Icon name="copy" />
 
 // Right-panel "Buy / Sell" tab: every live order for an item, with a Whisper button that
 // copies the usual in-game message to the clipboard.
@@ -240,7 +204,14 @@ export default function BuySell({
               setListOpen(true)
             }}
             onFocus={() => setListOpen(true)}
-            onBlur={() => setListOpen(false)}
+            onBlur={() => {
+              setListOpen(false)
+              // clicking away puts the item bar back instead of leaving both
+              if (item) {
+                setSearching(false)
+                setQuery('')
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 setListOpen(false)
@@ -290,25 +261,35 @@ export default function BuySell({
       {item && slug && (
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="shrink-0 pb-2">
-            <div className="mb-2 flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1">
-              <Pic src={item.icon} size={26} letter={item.name[0]} />
-              <div className="min-w-0 flex-1 truncate font-semibold">{item.name}</div>
-              <button
-                onClick={() => setSearching((v) => !v)}
-                title="Search another item"
-                className="rounded p-1 text-slate-200 hover:bg-slate-700"
-              >
-                <SearchIcon />
-              </button>
-              <button
-                onClick={() => setReload((n) => n + 1)}
-                disabled={loading}
-                title="Reload orders"
-                className="rounded p-1 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
-              >
-                <RefreshIcon />
-              </button>
-            </div>
+            {/* while searching, the search box takes this bar's place */}
+            {!searching && (
+              <div className="mb-2 flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1">
+                {/* the whole bar opens the search, not only the looking glass */}
+                <button
+                  onClick={() => setSearching((v) => !v)}
+                  title="Search another item"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <Pic src={item.icon} size={26} letter={item.name[0]} />
+                  <div className="min-w-0 flex-1 truncate font-semibold">{item.name}</div>
+                </button>
+                <button
+                  onClick={() => setSearching((v) => !v)}
+                  title="Search another item"
+                  className="rounded p-1 text-slate-200 hover:bg-slate-700"
+                >
+                  <SearchIcon />
+                </button>
+                <button
+                  onClick={() => setReload((n) => n + 1)}
+                  disabled={loading}
+                  title="Reload orders"
+                  className="rounded p-1 text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  <RefreshIcon />
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-700 bg-slate-900 p-1">
               <button onClick={() => setTab('sell')} className={tabClass(tab === 'sell')}>

@@ -97,7 +97,10 @@ export function listingGrades(
   return l.attrs.map((a: Attr, i) => {
     // game fraction: percent -> /100, faction 'multiply' -> x1.3 means 0.3, flat stats as is
     const flat =
-      a.unit === 'seconds' || a.slug === 'punch_through' || a.slug === 'channeling_damage'
+      a.unit === 'seconds' ||
+      a.slug === 'punch_through' ||
+      a.slug === 'channeling_damage' ||
+      a.slug === 'range'
     const v = a.unit === 'multiply' ? Math.abs(a.value - 1) : Math.abs(a.value) / (flat ? 1 : 100)
     const q = (v - lo[i]) / (hi[i] - lo[i])
     if (Number.isNaN(q)) return undefined

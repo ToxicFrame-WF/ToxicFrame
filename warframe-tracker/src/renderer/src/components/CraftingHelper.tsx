@@ -1,12 +1,13 @@
+import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
-import Icon from './Icon'
 import { useInventory } from '../hooks/useInventory'
 import { usePersisted } from '../hooks/usePersisted'
 import { toggleCraftingFavorite, useSettings } from '../settings'
 import Pic from './Pic'
 import NcCard from './NcCard'
+import { FilterBar, FilterChips, FiltersButton } from './FilterBar'
 import { usePlanetIcons } from '../hooks/usePlanetIcons'
 
 const CREDITS = '__credits__'
@@ -211,18 +212,7 @@ export default function CraftingHelper(): React.JSX.Element {
       <div className="flex min-w-0 flex-1 flex-col p-4">
         <h1 className="mb-3 text-2xl font-bold">Crafting helper</h1>
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-            <span className="text-slate-400">⌕</span>
-            <input
-              className="w-full bg-transparent outline-none placeholder:text-slate-400"
-              placeholder="Search materials"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button onClick={() => setQuery('')} className="text-slate-400 hover:text-slate-200">
-              <Icon name="trash" />
-            </button>
-          </div>
+          <SearchBox value={query} onChange={setQuery} placeholder="Search materials" />
           <div className="relative">
             <button
               onClick={() => setSortOpen((o) => !o)}
@@ -251,16 +241,12 @@ export default function CraftingHelper(): React.JSX.Element {
               </div>
             )}
           </div>
-          <button
+          <FiltersButton
+            open={showFilters}
+            active={types.size > 0}
+            count={types.size}
             onClick={() => setShowFilters((v) => !v)}
-            className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
-              showFilters || types.size
-                ? 'border-violet-400/60 bg-violet-500/20 text-violet-100'
-                : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'
-            }`}
-          >
-            ⧩ Filters
-          </button>
+          />
         </div>
 
         <div className="mb-3 flex gap-1 rounded-lg border border-slate-700 bg-slate-900/50 p-1 text-sm">
@@ -281,34 +267,25 @@ export default function CraftingHelper(): React.JSX.Element {
         </div>
 
         {showFilters && (
-          <div className="mb-3 rounded-xl border border-slate-700 bg-slate-800/50 p-4 text-sm">
-            <div className="mb-2 text-slate-400">Type</div>
-            <div className="flex flex-wrap gap-2">
-              {(['resource', 'blueprint', 'component'] as CompKind[]).map((k) => (
-                <button
-                  key={k}
-                  onClick={() =>
-                    setTypes((s) => {
-                      const n = new Set(s)
-                      n.has(k) ? n.delete(k) : n.add(k)
-                      return n
-                    })
-                  }
-                  className={`rounded-lg border px-3 py-1.5 ${
-                    types.has(k)
-                      ? 'border-violet-400/60 bg-violet-500/20 text-violet-100'
-                      : 'border-slate-600 hover:bg-slate-800'
-                  }`}
-                >
-                  {k === 'resource'
-                    ? 'Resources & credits'
-                    : k === 'blueprint'
-                      ? 'Blueprints'
-                      : 'Components to craft'}
-                </button>
-              ))}
-            </div>
-          </div>
+          <FilterBar active={types.size > 0} onClear={() => setTypes(new Set())}>
+            <FilterChips
+              label="Type"
+              options={[
+                { value: 'resource', label: 'Resources & credits' },
+                { value: 'blueprint', label: 'Blueprints' },
+                { value: 'component', label: 'Components to craft' }
+              ]}
+              selected={[...types]}
+              onToggle={(v) =>
+                setTypes((s) => {
+                  const n = new Set(s)
+                  const k = v as CompKind
+                  n.has(k) ? n.delete(k) : n.add(k)
+                  return n
+                })
+              }
+            />
+          </FilterBar>
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -440,15 +417,11 @@ function FavoritesModal({
               </button>
             </div>
             <div className="mb-3 flex items-center gap-2">
-              <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-                <span className="text-slate-400">⌕</span>
-                <input
-                  className="w-full bg-transparent outline-none placeholder:text-slate-400"
-                  placeholder="Search Warframes, weapons, equipment…"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </div>
+              <SearchBox
+                value={query}
+                onChange={setQuery}
+                placeholder="Search Warframes, weapons, equipment…"
+              />
               <Dropdown
                 value={group}
                 onChange={setGroup}

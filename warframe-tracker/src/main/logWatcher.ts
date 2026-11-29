@@ -3,12 +3,13 @@
 // only newly-appended bytes, never the whole file, and debounce so one load triggers one refresh.
 
 import { closeSync, existsSync, openSync, readFileSync, readSync, fstatSync } from 'fs'
+import { readFully } from './readFully'
 import { homedir } from 'os'
 import { join } from 'path'
 import { chatPlayerFromLine } from './chatParse'
-import { arbiLine } from './arbiTracker'
+import { arbiAbandon, arbiLine, arbiReplay, arbiReset } from './arbiTracker'
 import { gameEventFromLine, type GameEvent } from './gameEvents'
-import { isWarframeForeground } from './foreground'
+import { isWarframeForeground, isWarframeRunning } from './foreground'
 import { getNotifyConfig, notify } from './notify'
 import { NEW_SCAN, scanTrades, type LoggedTrade, type ScanState } from './tradeParse'
 
@@ -104,6 +105,8 @@ function handleSize(path: string): number {
   }
 }
 
+const REPLAY_BYTES = 4 * 1024 * 1024
+
 // Reads bytes appended since the last check: notes a login and reports whether a load completed.
 function readNew(path: string, onInfo: () => void): boolean {
   // the size comes from an open handle: the path's size can lag while the game keeps the log open
@@ -120,6 +123,7 @@ function readNew(path: string, onInfo: () => void): boolean {
         position = 0
         partial = Buffer.alloc(0)
         tradeScan = NEW_SCAN
+        arbiReset()
       }
       fileId = id
       if (size === position) return false
@@ -170,6 +174,18 @@ export function startInventoryAutoRefresh(
       try {
         const head = Buffer.alloc(Math.min(position, 512 * 1024))
         noteLogin(head.toString('utf8', 0, readSync(fd, head, 0, head.length, 0)))
+        // only the tail: a run in progress is recent, and the log can be tens of MB
+        const from = Math.max(0, position - REPLAY_BYTES)
+        const tail = Buffer.alloc(position - from)
+        const got = readFully(fd, tail, from)
+        let text = tail.toString('utf8', 0, got)
+        if (from > 0) text = text.slice(text.indexOf('\n') + 1) // the first line is cut
+        const open = arbiReplay(text)
+        if (open)
+          void isWarframeRunning().then(
+            (up) => (up ? undefined : arbiAbandon(open)),
+            () => {}
+          )
       } finally {
         closeSync(fd)
       }

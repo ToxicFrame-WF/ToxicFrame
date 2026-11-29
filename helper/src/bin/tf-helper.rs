@@ -139,10 +139,14 @@ fn fetch(agent: &ureq::Agent, secret: &Secret) -> Result<Value, Fetch> {
         .take(MAX_BODY)
         .read_to_string(&mut body)
         .map_err(|_| Fetch::Failed("could not read the server response".into()))?;
-    match serde_json::from_str::<Value>(&body) {
+    parse_inventory(&body)
+}
+
+/// A 200 that isn't an inventory (truncated body, other JSON) is a response problem, not a refused session.
+fn parse_inventory(body: &str) -> Result<Value, Fetch> {
+    match serde_json::from_str::<Value>(body) {
         Ok(v) if v.is_object() && v.get("MiscItems").is_some() => Ok(v),
-        // Non-JSON or JSON without inventory fields: treat as a rejected session.
-        _ => Err(Fetch::Rejected("response was not an inventory".into())),
+        _ => Err(Fetch::Failed("response was not an inventory (truncated or unexpected body)".into())),
     }
 }
 
@@ -235,6 +239,14 @@ mod tests {
         }
         for c in [404, 429, 500, 503] {
             assert!(matches!(status_error(c), Fetch::Failed(_)));
+        }
+    }
+
+    #[test]
+    fn bad_body_is_failed_not_rejected() {
+        assert!(parse_inventory(r#"{"MiscItems":[]}"#).is_ok());
+        for b in [r#"{"MiscItems":[{"It"#, "{}", "[]", ""] {
+            assert!(matches!(parse_inventory(b), Err(Fetch::Failed(_))));
         }
     }
 

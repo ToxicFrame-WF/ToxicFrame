@@ -2,7 +2,8 @@ import { app, net } from 'electron'
 import { join } from 'path'
 import { loadNames } from './worldState'
 import { NO_NAMES, type Names } from './worldMath'
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync, statSync, writeFileSync } from 'fs'
+import { shared } from './shared'
 
 export interface ArbitrationSlot {
   id: string
@@ -37,8 +38,28 @@ function parseTiers(text: string): Record<string, string> {
   return out
 }
 
-async function loadTiers(): Promise<Record<string, string>> {
+// A saved copy younger than the max age counts as fresh: no download at app start.
+function readFresh<T>(file: string, parse: (t: string) => T, empty: (v: T) => boolean): T | null {
+  try {
+    const at = statSync(file).mtimeMs
+    if (Date.now() - at >= MAX_AGE_MS) return null
+    const v = parse(readFileSync(file, 'utf8'))
+    return empty(v) ? null : v
+  } catch {
+    return null
+  }
+}
+
+const loadTiers = shared(loadTiersOnce)
+async function loadTiersOnce(): Promise<Record<string, string>> {
   if (tiers && Date.now() - tiersLoadedAt < MAX_AGE_MS) return tiers
+  if (!tiers) {
+    const fresh = readFresh(tiersCacheFile(), parseTiers, (v) => !Object.keys(v).length)
+    if (fresh) {
+      tiersLoadedAt = statSync(tiersCacheFile()).mtimeMs
+      return (tiers = fresh)
+    }
+  }
   try {
     const res = await net.fetch(TIERS_URL, { headers: { 'User-Agent': UA } })
     if (!res.ok) throw new Error(`tiers returned ${res.status}`)
@@ -87,8 +108,16 @@ function parse(text: string): [number, string][] {
   return out
 }
 
-async function loadSchedule(): Promise<[number, string][] | null> {
+const loadSchedule = shared(loadScheduleOnce)
+async function loadScheduleOnce(): Promise<[number, string][] | null> {
   if (schedule && Date.now() - loadedAt < MAX_AGE_MS) return schedule
+  if (!schedule) {
+    const fresh = readFresh(cacheFile(), parse, (v) => !v.length)
+    if (fresh) {
+      loadedAt = statSync(cacheFile()).mtimeMs
+      return (schedule = fresh)
+    }
+  }
   try {
     const res = await net.fetch(SCHEDULE_URL, {
       headers: { 'User-Agent': 'ToxicFrame/0.1 (personal hobby tracker)' }

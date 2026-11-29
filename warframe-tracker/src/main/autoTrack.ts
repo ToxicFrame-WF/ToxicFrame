@@ -1,6 +1,9 @@
 import { getPrefs } from './appPrefs'
 import { notify } from './notify'
 import { getItemMeta } from './itemMeta'
+import { getItemLookup } from './itemLookup'
+import { getMarketStats } from './marketScan'
+import { slugForName } from '../renderer/src/itemLookup'
 import { setPartCounts } from './gameData'
 import { closeOrder, getMyOrders, knownOrders } from './marketOrders'
 import { saveTrade } from './tradeLog'
@@ -68,10 +71,16 @@ async function track(trade: LoggedTrade): Promise<void> {
   const meta = await getItemMeta()
   const entries = Object.values(meta)
   const names = new Map(entries.map((e) => [e.id, e.name]))
-  const idByName = new Map(entries.map((e) => [e.name.toLowerCase(), e.id]))
+  const look = await getItemLookup()
+  const idByName = (name: string): string | undefined => meta[slugForName(look, name) ?? '']?.id
+  const sets = getMarketStats().sets
   // parts of "Khora Prime Set": the tradable items named "Khora Prime …" that are components
   // and how many of each the set needs ("Kestrel Prime Blade" x2), from the game data
   const partsOf = (setName: string): { name: string; count: number }[] => {
+    // the scanned set contents, when the set is known
+    const known = sets[slugForName(look, setName) ?? '']
+    if (known?.length)
+      return known.map((p) => ({ name: meta[p.slug]?.name ?? p.slug, count: p.qty }))
     const base = setName.replace(/ set$/i, '')
     const counts = setPartCounts(base)
     return entries
@@ -100,7 +109,7 @@ async function track(trade: LoggedTrade): Promise<void> {
     const ok = await saveTrade({
       at: at + n, // one trade can log several items; distinct times keep them apart
       type: plan.type,
-      itemId: line.order?.itemId ?? idByName.get(line.name.toLowerCase()) ?? '',
+      itemId: line.order?.itemId ?? idByName(line.name) ?? '',
       platinum: line.platinum,
       quantity: line.quantity,
       name: line.name,

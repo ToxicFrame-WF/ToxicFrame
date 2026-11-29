@@ -13,12 +13,15 @@ type Stats = Record<string, Stat>
 
 export interface SetDeal {
   slug: string
-  partsCost: number // every part at its lowest sell order
+  partsCost: number // what the parts sold for this week (median)
   setPrice: number // what the set sold for this week (median)
   profit: number
   vol7: number // set sales per day
 }
-// Buy every part at the lowest sell order, sell the set at this week's median.
+// What a part costs: this week's median sale. The lowest listing counts offline sellers and
+// troll prices, which made every set look cheap to build. No sales this week: no price (no deal).
+export const partPrice = (s: Stat | undefined): number | undefined => s?.med7 || undefined
+// Parts and set both at this week's median sale, so the two sides compare like for like.
 export function setDeals(
   sets: Record<string, { slug: string; qty: number }[]>,
   st: Stats
@@ -28,8 +31,8 @@ export function setDeals(
     const set = st[slug]
     if (!set?.med7 || !parts.length) continue
     let partsCost = 0
-    if (!parts.every((p) => st[p.slug]?.low)) continue // a part nobody sells: no deal
-    for (const p of parts) partsCost += st[p.slug].low! * p.qty
+    if (!parts.every((p) => partPrice(st[p.slug]))) continue // a part with no price: no deal
+    for (const p of parts) partsCost += partPrice(st[p.slug])! * p.qty
     out.push({ slug, partsCost, setPrice: set.med7, profit: set.med7 - partsCost, vol7: set.vol7 })
   }
   return out.sort((a, b) => b.profit - a.profit)
@@ -38,17 +41,19 @@ export function setDeals(
 export interface Flip {
   slug: string
   buy: number // place a buy order 1 above the best one
-  sell: number // list 1 below the lowest seller
+  sell: number // list 1 below the lowest seller, never above this week's median sale
   margin: number
   vol7: number
 }
 // Items with room between buy and sell orders that also sell often enough to turn over.
+// The lowest listing counts offline sellers and ranked or troll listings (an Ancient Fusion Core
+// "sold" at 1949p, median 20p): a resale is capped at what the item actually sells for.
 export function flips(st: Stats, minVol = 3, minMargin = 5): Flip[] {
   const out: Flip[] = []
   for (const [slug, s] of Object.entries(st)) {
-    if (s.low == null || s.high == null || s.vol7 < minVol) continue
+    if (s.low == null || s.high == null || s.vol7 < minVol || !s.med7) continue
     const buy = s.high + 1
-    const sell = s.low - 1
+    const sell = Math.min(s.low - 1, Math.round(s.med7))
     if (sell - buy < minMargin) continue
     out.push({ slug, buy, sell, margin: sell - buy, vol7: s.vol7 })
   }
@@ -94,9 +99,31 @@ export interface Best {
 type TopList = { platinum: number; status: string }[]
 const online = (o: { status: string }): boolean =>
   o.status !== 'offline' && o.status !== 'invisible'
-export function onlineBest(o: { sell: TopList; buy: TopList }): Best {
-  const sell = o.sell.filter(online).map((x) => x.platinum)
-  const buy = o.buy.filter(online).map((x) => x.platinum)
+const TROLL_SELL = 0.6 // a sell order under 60% of the reference is bait
+const TROLL_BUY = 1.5 // a buy order over 150% of the reference is a troll
+const middle = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
+// Troll orders: far off the reference, the median of that side's online prices plus this week's
+// median sale (it outvotes a troll when only one or two players are online).
+export function untrolled(prices: number[], med7: number, side: 'sell' | 'buy'): number[] {
+  if (!prices.length) return prices
+  const ref = middle(med7 > 0 ? [...prices, med7] : prices)
+  return prices.filter((p) => (side === 'sell' ? p >= ref * TROLL_SELL : p <= ref * TROLL_BUY))
+}
+export function onlineBest(o: { sell: TopList; buy: TopList }, med7 = 0): Best {
+  const sell = untrolled(
+    o.sell.filter(online).map((x) => x.platinum),
+    med7,
+    'sell'
+  )
+  const buy = untrolled(
+    o.buy.filter(online).map((x) => x.platinum),
+    med7,
+    'buy'
+  )
   return {
     low: sell.length ? Math.min(...sell) : undefined,
     high: buy.length ? Math.max(...buy) : undefined,
@@ -105,15 +132,24 @@ export function onlineBest(o: { sell: TopList; buy: TopList }): Best {
 }
 
 export interface Live {
-  profit: number | null // null: can't be done right now (nobody online sells a part, or the set)
+  profit: number | null // null: can't be done right now (nobody online sells a part, or no price)
   buy: number // parts cost (set) or buy order (flip)
-  sell: number // set listing or resale listing: 1 under the cheapest online seller
+  sell: number // set listing or resale listing
 }
-// Set vs parts, live: every part from its cheapest online seller, the set listed 1 under the cheapest.
+// What you can sell at now: 1 under the cheapest online seller, never above this week's median sale
+// unless an online buyer already pays more (a lone 90p listing on a 30p item is not a price).
+// Nobody online sells: that cap. Undefined: no price at all.
+export function resale(b: Best | undefined, med7: number): number | undefined {
+  const cap = Math.max(Math.round(med7), b?.high ?? 0)
+  const sell = b?.low == null ? cap : Math.min(b.low - 1, cap)
+  return sell > 0 ? sell : undefined
+}
+// Set vs parts, live: every part from its cheapest online seller, the set at its resale price.
 export function liveSet(
   set: string,
   parts: { slug: string; qty: number }[],
-  best: Record<string, Best>
+  best: Record<string, Best>,
+  setMed7: number
 ): Live {
   let buy = 0
   for (const p of parts) {
@@ -121,12 +157,18 @@ export function liveSet(
     if (low == null) return { profit: null, buy: 0, sell: 0 }
     buy += low * p.qty
   }
-  const low = best[set]?.low
-  if (low == null) return { profit: null, buy, sell: 0 }
-  return { profit: low - 1 - buy, buy, sell: low - 1 }
+  const sell = resale(best[set], setMed7)
+  return sell == null ? { profit: null, buy, sell: 0 } : { profit: sell - buy, buy, sell }
 }
-// Flip, live: buy order 1 above the best online buyer, resell 1 under the cheapest online seller.
-export function liveFlip(b: Best | undefined): Live {
-  if (b?.low == null || b.high == null) return { profit: null, buy: 0, sell: 0 }
-  return { profit: b.low - 1 - (b.high + 1), buy: b.high + 1, sell: b.low - 1 }
+// Flip, live: buy order 1 above the best online buyer, resell at the resale price.
+export function liveFlip(b: Best | undefined, med7: number): Live {
+  const sell = resale(b, med7)
+  if (b?.high == null || sell == null) return { profit: null, buy: 0, sell: 0 }
+  return { profit: sell - (b.high + 1), buy: b.high + 1, sell }
 }
+
+// A live price is only "live" while it is younger than this (the main process re-checks
+// every 5 min, a full pass takes ~13 min); older ones, e.g. saved before a restart, are estimates.
+export const LIVE_FRESH_MS = 30 * 60_000
+export const isFresh = (at: number | undefined, now: number): boolean =>
+  typeof at === 'number' && now - at <= LIVE_FRESH_MS

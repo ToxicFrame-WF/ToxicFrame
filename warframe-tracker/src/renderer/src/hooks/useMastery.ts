@@ -62,8 +62,6 @@ const DUVIRI_KEYS = [
   'LPS_DRIFT_ENDURANCE'
 ]
 
-let starchartPromise: Promise<StarchartData | null> | null = null
-
 function asArray(v: unknown): { ItemType?: string; XP?: number }[] {
   return Array.isArray(v) ? v : []
 }
@@ -83,7 +81,7 @@ export function useMastery(): Mastery {
   useEffect(() => {
     const request = cache.masteryCatalog()
     request.then(setCatalog)
-    const sc = starchartPromise ?? (starchartPromise = window.api.getStarchartData())
+    const sc = cache.starchartData()
     sc.then(setStar)
   }, [])
 

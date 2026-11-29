@@ -3,7 +3,7 @@
 // @wfcd/items. The renderer aggregates these across the player's favourites into a shopping list.
 
 import { cdnImage, imageFor } from './browseIcons'
-import Items from '@wfcd/items'
+import { wfcdItems } from './wfcdItems'
 
 export type CompKind = 'resource' | 'blueprint' | 'component'
 
@@ -59,7 +59,7 @@ export const resetCraftingCache = (): void => {
 export function getCraftables(): CraftItem[] {
   if (cache) return cache
   const out: CraftItem[] = []
-  for (const i of new Items({}) as unknown as RawCraft[]) {
+  for (const i of wfcdItems() as unknown as RawCraft[]) {
     if (!i.uniqueName || !i.masterable || !i.components?.length) continue
     out.push({
       uniqueName: i.uniqueName,

@@ -72,7 +72,7 @@ export function parseRivenText(lines: string[], weapons: string[]): ParsedRiven 
       })
     } else if (!stats.length)
       name += name.endsWith('-') ? line : ` ${line}`.trimEnd() // wrapped name
-    else if (/^[a-z]/i.test(line) && !/^mr\b/i.test(line)) {
+    else if (/^[a-z]/i.test(line) && !/^mr(?![a-z])/i.test(line)) {
       // a long label wraps: "-100.2% Chance to Gain" / "Combo Count"
       const last = stats[stats.length - 1]
       const label = `${last.label} ${line}`

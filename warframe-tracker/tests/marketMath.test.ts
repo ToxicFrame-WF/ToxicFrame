@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { summarize, type StatsPayload } from '../src/main/marketMath.ts'
+import { dailyMedians, summarize, type StatsPayload } from '../src/main/marketMath.ts'
 
 type Row = { datetime: string; volume: number; median: number; subtype?: string }
 type LiveRow = Row & { order_type: 'sell'; min_price: number; max_price: number }
@@ -48,4 +48,12 @@ test('low is undefined when the latest sell row is older than the live age', () 
   const live = (rows: LiveRow[]): StatsPayload => ({ statistics_live: { '48hours': rows } })
   assert.equal(summarize(live([row(4 * 3_600_000, 9)]), AT).low, undefined)
   assert.equal(summarize(live([row(4 * 3_600_000, 9), row(3_600_000, 8)]), AT).low, 8)
+})
+
+test('daily medians: one price per day with sales, ranked mods and other variants left out', () => {
+  const ranked = { ...day(2, 4, 90), mod_rank: 10 }
+  const h = dailyMedians(
+    closed([day(3, 2, 12, 'intact'), day(3, 9, 70, 'radiant'), day(1, 0, 50, 'intact'), ranked])
+  )
+  assert.deepEqual(h, { [new Date(AT - 3 * DAY).toISOString().slice(0, 10)]: 12 })
 })

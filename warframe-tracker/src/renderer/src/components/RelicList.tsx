@@ -1,8 +1,10 @@
 import Dropdown from './Dropdown'
+import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import VoidTraceIcon from './VoidTraceIcon'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import * as cache from '../apiCache'
 import Icon from './Icon'
+import { SearchBox } from './SearchBox'
 import { usePersisted } from '../hooks/usePersisted'
 import { refreshPrice, requestPrices, seedFromCache, usePriceStore } from '../hooks/priceStore'
 import { useItemMeta } from '../hooks/useItemMeta'
@@ -18,16 +20,15 @@ import RelicDetail from './RelicDetail'
 import {
   FORMA,
   REFINEMENTS,
-  OVERLAY_FILTERS_KEY,
-  allPartsHeld,
   expectedBest,
+  planRelics,
   platOf,
-  tradable,
+  statesOf,
   type Get,
-  type OverlayFilters
+  type SortKey
 } from '../relicValue'
 
-const TIERS = ['All', 'Lith', 'Meso', 'Neo', 'Axi']
+const TIERS = ['All', 'Lith', 'Meso', 'Neo', 'Axi', 'Requiem']
 const TRACE_COST: Record<string, number> = {
   Intact: 0,
   Exceptional: 25,
@@ -35,10 +36,7 @@ const TRACE_COST: Record<string, number> = {
   Radiant: 100
 }
 const PAGE = 30
-// "Nyx Prime Neuroptics Blueprint" -> "nyx prime", the item a reward builds
-const rewardItem = (item: string): string => (/^(.* Prime) /.exec(item)?.[1] ?? item).toLowerCase()
 
-type SortKey = 'plat' | 'ducat' | 'missing' | 'name' | 'owned' | 'bestPlat' | 'bestDucat'
 const SORTS: { key: SortKey; label: string; disabled?: boolean }[] = [
   { key: 'plat', label: 'Platinum value' },
   { key: 'ducat', label: 'Ducat value' },
@@ -87,28 +85,11 @@ const hideBroken = (e: React.SyntheticEvent<HTMLImageElement>): void => {
   e.currentTarget.style.visibility = 'hidden'
 }
 
-function FilterChip({
-  active,
-  onClick,
-  children
-}: {
-  active: boolean
-  onClick: () => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded-md border px-3 py-1 text-sm ${
-        active
-          ? 'border-violet-400 bg-slate-700 text-white'
-          : 'border-slate-600 bg-slate-800 text-slate-300 hover:bg-slate-700'
-      }`}
-    >
-      {children}
-    </button>
-  )
-}
+const YES_NO = [
+  { value: 'any', label: 'Any' },
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' }
+]
 
 function RelicCard({
   relic,
@@ -116,6 +97,7 @@ function RelicCard({
   get,
   traces,
   refinement,
+  fallback,
   players,
   onOpen
 }: {
@@ -123,7 +105,8 @@ function RelicCard({
   meta: ItemMeta
   get: Get
   traces: number
-  refinement: string | null
+  refinement: string | null // picked in Filters
+  fallback: string // the card setting, for relics you don't own
   players: number
   onOpen: () => void
 }): React.JSX.Element {
@@ -146,9 +129,8 @@ function RelicCard({
 
   const allLoaded = relic.rewards.every((rw) => !rw.slug || get(rw.slug))
   // The refinement picked in Filters wins; otherwise the refinements you own (from the game
-  // inventory), or Radiant when you own none or there is no inventory data.
-  const ownedStates = counts ? REFINEMENTS.filter((s) => (counts[s] ?? 0) > 0) : []
-  const rows = refinement ? [refinement] : ownedStates.length ? ownedStates : ['Radiant']
+  // inventory), or the card setting when you own none or there is no inventory data.
+  const rows = statesOf(counts, refinement, fallback)
 
   return (
     <div
@@ -273,7 +255,7 @@ function RelicCard({
           )
           const marketIcon = rw.slug ? meta[rw.slug]?.icon : undefined
           const picSrc = isForma ? (icons.forma ?? rw.image) : (rw.image ?? marketIcon)
-          const picFallback = isForma ? rw.image : marketIcon
+          const picFallback = [...(isForma ? [rw.image] : []), ...(rw.imageAlts ?? []), marketIcon]
           return (
             <button
               key={i}
@@ -332,8 +314,6 @@ export default function RelicList(): React.JSX.Element {
   const [players, setPlayers] = usePersisted('RelicList.players', 1)
   const [allParts, setAllParts] = usePersisted<'any' | 'yes' | 'no'>('RelicList.allParts', 'any')
   const [allItems, setAllItems] = usePersisted<'any' | 'yes' | 'no'>('RelicList.allItems', 'any')
-  const [, setOverlayFilters] = usePersisted<OverlayFilters | null>(OVERLAY_FILTERS_KEY, null)
-  const [applied, setApplied] = useState(false)
   const [invMeta, setInvMeta] = useState<Awaited<ReturnType<typeof window.api.getInventoryMeta>>>(
     {}
   )
@@ -430,12 +410,6 @@ export default function RelicList(): React.JSX.Element {
   // re-sorts instead of redoing the sort for every single price
   const sortVersion = useDeferredValue(version)
   const visibleRelics = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    // game inventory when there is one, otherwise the manual counter
-    const ownedOf = (r: RelicSummary): number => {
-      const counts = relicCounts(inventory, r.id)
-      return counts ? totalOf(counts) : (settings.relicOwned[r.id] ?? 0)
-    }
     // a reward is still needed when you hold none of that part and its item ("Nyx Prime") is
     // neither owned nor mastered; forma and other non-Prime rewards never count
     const needed = new Set(
@@ -446,52 +420,32 @@ export default function RelicList(): React.JSX.Element {
     for (const [u, m] of Object.entries(invMeta))
       if (m.kind === 'part' && m.slug)
         heldBySlug.set(m.slug, (heldBySlug.get(m.slug) ?? 0) + held(u))
-    const missingOf = (r: RelicSummary): number =>
-      tradable(r).filter(
-        (rw) => needed.has(rewardItem(rw.item)) && !(heldBySlug.get(rw.slug!) ?? 0)
-      ).length
-    const allItemsDone = (r: RelicSummary): boolean =>
-      tradable(r).every((rw) => !needed.has(rewardItem(rw.item)))
-    const list = relics.filter(
-      (r) =>
-        (tier === 'All' || r.tier === tier) &&
-        (vaulted === 'any' || r.vaulted === (vaulted === 'yes')) &&
-        (ownership === 'all' || ownedOf(r) > 0 === (ownership === 'owned')) &&
-        (copies10 === 'any' || ownedOf(r) >= 10 === (copies10 === 'yes')) &&
-        (allParts === 'any' || allPartsHeld(r, heldBySlug) === (allParts === 'yes')) &&
-        (allItems === 'any' || allItemsDone(r) === (allItems === 'yes')) &&
-        (favFilter === 'any' ||
-          favFilter === 'first' ||
-          settings.relicFavorites.includes(r.id) === (favFilter === 'yes')) &&
-        (!q ||
-          `${r.tier} ${r.name}`.toLowerCase().includes(q) ||
-          r.rewards.some((rw) => rw.item.toLowerCase().includes(q)))
-    )
-    const state = refinement ?? settings.cardRefinement
-    const plat = (r: RelicSummary, s: string): number =>
-      expectedBest(r, s, (rw) => platOf(get, rw.slug), players)
-    const ducat = (r: RelicSummary, s: string): number =>
-      expectedBest(r, s, (rw) => (rw.slug ? (meta[rw.slug]?.ducats ?? 0) : 0), players)
-    const score: Record<SortKey, (r: RelicSummary) => number> = {
-      plat: (r) => plat(r, state),
-      ducat: (r) => ducat(r, state),
-      name: () => 0,
-      // rewards whose item ("Nyx Prime") you neither own nor have mastered; forma etc. don't count
-      missing: missingOf,
-      owned: ownedOf,
-      // gain from refining Intact -> Radiant; the cost is the same for every relic
-      bestPlat: (r) => plat(r, 'Radiant') - plat(r, 'Intact'),
-      bestDucat: (r) => ducat(r, 'Radiant') - ducat(r, 'Intact')
-    }
-    // each relic's value is worked out once, not inside every comparison: with ~3,200 relics the
-    // sort compares tens of thousands of times and re-ran on every arriving price, freezing the app
-    const key = sort === 'name' ? null : new Map(list.map((r) => [r, score[sort](r)]))
-    const sorted = [...list].sort((a, b) =>
-      key ? key.get(b)! - key.get(a)! : `${a.tier} ${a.name}`.localeCompare(`${b.tier} ${b.name}`)
-    )
-    if (favFilter !== 'first') return sorted
-    const fav = (r: RelicSummary): number => (settings.relicFavorites.includes(r.id) ? 0 : 1)
-    return sorted.sort((a, b) => fav(a) - fav(b)) // stable: favorites first, same order inside each group
+    return planRelics(
+      relics,
+      {
+        tier,
+        sort,
+        vaulted,
+        refinement,
+        ownership,
+        copies10,
+        favFilter,
+        players,
+        allParts,
+        allItems
+      },
+      {
+        counts: (id) => relicCounts(inventory, id),
+        manual: (id) => settings.relicOwned[id] ?? 0,
+        favorites: settings.relicFavorites,
+        needed,
+        heldBySlug,
+        get,
+        meta,
+        cardRefinement: settings.cardRefinement
+      },
+      query
+    ).map((p) => p.relic)
     // version makes the list re-sort as prices arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -559,49 +513,18 @@ export default function RelicList(): React.JSX.Element {
           })}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-            <span className="text-slate-400">⌕</span>
-            <input
-              className="w-40 bg-transparent outline-none placeholder:text-slate-400"
-              placeholder="Search"
-              title="Search a relic (Lith A1) or a part (Rhino Prime Systems)"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button
-              onClick={() => setQuery('')}
-              title="Clear search"
-              className="text-slate-400 hover:text-slate-200"
-            >
-              <Icon name="trash" />
-            </button>
-          </div>
-          <button
+          <SearchBox
+            value={query}
+            onChange={setQuery}
+            className="w-60"
+            title="Search a relic (Lith A1) or a part (Rhino Prime Systems)"
+          />
+          <FiltersButton
+            open={showFilters}
+            active={activeFilters > 0}
+            count={activeFilters}
             onClick={() => setShowFilters((v) => !v)}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${
-              showFilters || activeFilters > 0
-                ? 'border-violet-400/60 bg-violet-500/20 text-violet-100'
-                : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'
-            }`}
-          >
-            ▼ Filters
-            {activeFilters > 0 && (
-              <span className="rounded bg-violet-600 px-1.5 text-xs text-white">
-                {activeFilters}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => {
-              setOverlayFilters({ tier, vaulted, refinement, copies10, players, allParts, sort })
-              setApplied(true)
-              setTimeout(() => setApplied(false), 1500)
-            }}
-            title="Use the current filters and sort for the in-game Recommended relics overlay"
-            className="rounded-lg border border-violet-400/60 px-3 py-2 text-sm font-semibold hover:bg-slate-800"
-          >
-            {applied ? 'Applied' : 'Apply filters to overlay'}
-          </button>
+          />
           <Dropdown
             label="Sort"
             value={sort}
@@ -676,137 +599,74 @@ export default function RelicList(): React.JSX.Element {
       </div>
 
       {showFilters && (
-        <div className="mb-3">
-          <NcCard title={'Filter relics'}>
-            <div className="rounded-xl border border-slate-700 bg-slate-900/60 p-5">
-              <div className="mb-4 flex items-center justify-between">
-                <span className="nc-name font-semibold">Filter relics</span>
-                <button
-                  onClick={() => setShowFilters(false)}
-                  className="rounded-lg border border-violet-400/70 px-3 py-1.5 text-sm font-semibold hover:bg-slate-800"
-                >
-                  ✕ Close filters
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-x-8 gap-y-5 lg:grid-cols-3 xl:grid-cols-6">
-                <div>
-                  <div className="mb-1.5 text-sm text-slate-200">Relic ownership</div>
-                  <div className="flex gap-1.5">
-                    <FilterChip
-                      active={ownership === 'owned'}
-                      onClick={() => setOwnership(ownership === 'owned' ? 'all' : 'owned')}
-                    >
-                      Owned
-                    </FilterChip>
-                    <FilterChip
-                      active={ownership === 'missing'}
-                      onClick={() => setOwnership(ownership === 'missing' ? 'all' : 'missing')}
-                    >
-                      Missing
-                    </FilterChip>
-                  </div>
-                </div>
-                <div>
-                  <div className="mb-1.5 text-sm text-slate-200">Vaulted</div>
-                  <div className="flex gap-1.5">
-                    <FilterChip
-                      active={vaulted === 'yes'}
-                      onClick={() => setVaulted(vaulted === 'yes' ? 'any' : 'yes')}
-                    >
-                      Yes
-                    </FilterChip>
-                    <FilterChip
-                      active={vaulted === 'no'}
-                      onClick={() => setVaulted(vaulted === 'no' ? 'any' : 'no')}
-                    >
-                      No
-                    </FilterChip>
-                  </div>
-                </div>
-                {(
-                  [
-                    ['All rewards owned', 'You hold every tradable part', allParts, setAllParts],
-                    [
-                      'All items mastered/owned',
-                      'Every item these parts build is owned or mastered',
-                      allItems,
-                      setAllItems
-                    ]
-                  ] as const
-                ).map(([label, hint, value, set]) => (
-                  <div key={label} title={inventory.data ? hint : 'Needs your game inventory'}>
-                    <div className="mb-1.5 text-sm text-slate-200">{label}</div>
-                    <div className="flex gap-1.5">
-                      <FilterChip
-                        active={value === 'yes'}
-                        onClick={() => set(value === 'yes' ? 'any' : 'yes')}
-                      >
-                        Yes
-                      </FilterChip>
-                      <FilterChip
-                        active={value === 'no'}
-                        onClick={() => set(value === 'no' ? 'any' : 'no')}
-                      >
-                        No
-                      </FilterChip>
-                    </div>
-                  </div>
-                ))}
-                <div>
-                  <div className="mb-1.5 text-sm text-slate-200">At least 10 copies</div>
-                  <div className="flex gap-1.5">
-                    <FilterChip
-                      active={copies10 === 'yes'}
-                      onClick={() => setCopies10(copies10 === 'yes' ? 'any' : 'yes')}
-                    >
-                      Yes
-                    </FilterChip>
-                    <FilterChip
-                      active={copies10 === 'no'}
-                      onClick={() => setCopies10(copies10 === 'no' ? 'any' : 'no')}
-                    >
-                      No
-                    </FilterChip>
-                  </div>
-                </div>
-                <div>
-                  <div className="mb-1.5 text-sm text-slate-200">Refinement</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {REFINEMENTS.map((r) => (
-                      <FilterChip
-                        key={r}
-                        active={refinement === r}
-                        onClick={() => setRefinement(refinement === r ? null : r)}
-                      >
-                        {r}
-                      </FilterChip>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <div className="mb-1.5 text-sm text-slate-200">★ Favorite</div>
-                  <div className="flex gap-1.5">
-                    {(
-                      [
-                        ['yes', 'Yes'],
-                        ['no', 'No'],
-                        ['first', 'Order first']
-                      ] as const
-                    ).map(([k, label]) => (
-                      <FilterChip
-                        key={k}
-                        active={favFilter === k}
-                        onClick={() => setFavFilter(favFilter === k ? 'any' : k)}
-                      >
-                        {label}
-                      </FilterChip>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </NcCard>
-        </div>
+        <FilterBar
+          active={activeFilters > 0}
+          onClear={() => {
+            setOwnership('all')
+            setVaulted('any')
+            setRefinement(null)
+            setCopies10('any')
+            setFavFilter('any')
+            setAllParts('any')
+            setAllItems('any')
+          }}
+        >
+          <FilterField
+            label="Relic ownership"
+            value={ownership}
+            onChange={(v) => setOwnership(v as typeof ownership)}
+            options={[
+              { value: 'all', label: 'Any' },
+              { value: 'owned', label: 'Owned' },
+              { value: 'missing', label: 'Missing' }
+            ]}
+          />
+          <FilterField
+            label="Vaulted"
+            value={vaulted}
+            onChange={(v) => setVaulted(v as typeof vaulted)}
+            options={YES_NO}
+          />
+          <FilterField
+            label="All rewards owned"
+            title={inventory.data ? 'You hold every tradable part' : 'Needs your game inventory'}
+            value={allParts}
+            onChange={(v) => setAllParts(v as typeof allParts)}
+            options={YES_NO}
+          />
+          <FilterField
+            label="All items mastered/owned"
+            title={
+              inventory.data
+                ? 'Every item these parts build is owned or mastered'
+                : 'Needs your game inventory'
+            }
+            value={allItems}
+            onChange={(v) => setAllItems(v as typeof allItems)}
+            options={YES_NO}
+          />
+          <FilterField
+            label="At least 10 copies"
+            value={copies10}
+            onChange={(v) => setCopies10(v as typeof copies10)}
+            options={YES_NO}
+          />
+          <FilterField
+            label="Refinement"
+            value={refinement ?? ''}
+            onChange={(v) => setRefinement(v || null)}
+            options={[
+              { value: '', label: 'Any' },
+              ...REFINEMENTS.map((r) => ({ value: r, label: r }))
+            ]}
+          />
+          <FilterField
+            label="★ Favorite"
+            value={favFilter}
+            onChange={(v) => setFavFilter(v as typeof favFilter)}
+            options={[...YES_NO, { value: 'first', label: 'Order first' }]}
+          />
+        </FilterBar>
       )}
 
       <p className="mb-3 text-sm text-slate-400">
@@ -827,7 +687,8 @@ export default function RelicList(): React.JSX.Element {
               meta={meta}
               get={get}
               traces={traces}
-              refinement={refinement ?? settings.cardRefinement}
+              refinement={refinement}
+              fallback={settings.cardRefinement}
               players={players}
               onOpen={() => setSelected(r)}
             />
@@ -843,28 +704,48 @@ export default function RelicList(): React.JSX.Element {
         </button>
       )}
       {preloading && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="w-96 rounded-2xl border border-slate-600 bg-slate-900 p-6 text-center">
-            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-slate-700 border-t-violet-400" />
-            <div className="text-xl font-semibold">Loading prices</div>
-            <p className="mt-2 text-sm text-slate-300">
-              Please wait while the prices for your relics are loaded
-            </p>
-            <div className="mt-5 flex justify-between text-xs text-slate-300">
-              <span>
-                Loading price {have}/{total}...
-              </span>
-              <span className="font-semibold">{pct}%</span>
-            </div>
-            <div className="mt-1 h-2 overflow-hidden rounded bg-slate-800">
-              <div className="h-full bg-violet-400 transition-all" style={{ width: `${pct}%` }} />
-            </div>
-            <button
-              onClick={() => setSkipped(true)}
-              className="mt-4 text-xs text-slate-400 underline"
-            >
-              Continue without waiting
-            </button>
+        // the app's dialog frame (as ConfirmDialog) with Market scan's progress bar
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Loading prices"
+            className="nc-dialog-card w-full max-w-md rounded-lg bg-slate-800 text-slate-100 shadow-2xl"
+          >
+            <NcCard title="Loading prices">
+              <div className="p-5 text-sm !normal-case !tracking-normal">
+                <p className="leading-relaxed text-slate-200">
+                  Loading the warframe.market prices of your relics’ rewards.
+                </p>
+                <div className="mt-4 flex justify-between text-xs text-slate-300">
+                  <span>
+                    {have} of {total} prices
+                  </span>
+                  <span className="font-semibold text-[#6fd0d6]">{pct}%</span>
+                </div>
+                <div
+                  className="mt-1.5 h-1.5 bg-slate-900"
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full bg-[#3fa9b0] transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="mt-5 flex justify-end">
+                  <button
+                    autoFocus
+                    onClick={() => setSkipped(true)}
+                    className="nc-quiet rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    Continue without waiting
+                  </button>
+                </div>
+              </div>
+            </NcCard>
           </div>
         </div>
       )}

@@ -5,6 +5,7 @@ import { readFileSync, renameSync, writeFileSync } from 'fs'
 
 export interface ItemMetaEntry {
   id: string // warframe.market item id (orders refer to items by this)
+  gameRef?: string // the game unique name
   name: string
   tags: string[]
   icon?: string // full image URL
@@ -13,9 +14,10 @@ export interface ItemMetaEntry {
 export type ItemMeta = Record<string, ItemMetaEntry>
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 3 // bump when the saved shape or icon choice changes
+const CACHE_VERSION = 4 // bump when the saved shape or icon choice changes
 const ASSETS = 'https://warframe.market/static/assets/'
 let meta: ItemMeta | null = null
+let peeked: ItemMeta | null | undefined
 let loading: Promise<ItemMeta> | null = null
 const file = (): string => join(app.getPath('userData'), 'item-meta.json')
 
@@ -55,6 +57,7 @@ async function loadItemMeta(): Promise<ItemMeta> {
       data?: {
         id: string
         slug: string
+        gameRef?: string
         tags?: string[]
         ducats?: number
         i18n?: { en?: { name?: string; icon?: string; thumb?: string; subIcon?: string } }
@@ -68,6 +71,7 @@ async function loadItemMeta(): Promise<ItemMeta> {
       if (path) withIcon++
       result[it.slug] = {
         id: it.id,
+        gameRef: it.gameRef,
         name: it.i18n?.en?.name ?? it.slug,
         tags: it.tags ?? [],
         icon: path ? ASSETS + path : undefined,
@@ -86,5 +90,17 @@ async function loadItemMeta(): Promise<ItemMeta> {
   } catch (e) {
     console.error('Could not load item meta:', e)
     return stale ?? {} // not kept in `meta`, so the next call tries the download again
+  }
+}
+
+// The item meta without waiting: what is loaded, else the saved file (any age); null when neither.
+export function peekItemMeta(): ItemMeta | null {
+  if (meta) return meta
+  if (peeked) return peeked
+  try {
+    const saved = JSON.parse(readFileSync(file(), 'utf8')) as { v?: number; meta: ItemMeta }
+    return (peeked = saved.v === CACHE_VERSION ? saved.meta : null) // not kept when missing: retried
+  } catch {
+    return null
   }
 }

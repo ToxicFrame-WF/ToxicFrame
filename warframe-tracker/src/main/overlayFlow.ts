@@ -16,7 +16,7 @@ import {
   type GameArea
 } from './rewardReader'
 import { rewardBoxes } from './rewardGeometry'
-import { isWarframeActive } from './ocr'
+import { isWarframeForeground } from './foreground'
 import { getRivenCatalog } from './marketContracts'
 import { parseRivenText } from './rivenParse'
 import { analyseRiven } from './rivenOverlay'
@@ -68,7 +68,7 @@ export async function watchScreen(): Promise<void> {
     return
   watching = true
   try {
-    if (!(await isWarframeActive())) {
+    if (!(await isWarframeForeground())) {
       if (prefs.overlayKeepTabbed) return // keep what is shown; the screen is not Warframe's to read
       // alt-tabbed out: the picker panel must not stay on top of other apps
       if (screenNow === 'picker') hideOverlay('recommend')
@@ -156,6 +156,7 @@ export async function showRewards(image?: Electron.NativeImage, known?: GameArea
   try {
     // a test screenshot stands for the whole main screen
     const area = known ?? (image ? undefined : await gameArea())
+    if (area) placeOverlay(area.display.bounds) // log-triggered: the game may be on another monitor
     const read = await readRewards({
       area,
       menuScale: getPrefs().menuScale,

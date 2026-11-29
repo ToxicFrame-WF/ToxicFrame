@@ -1,6 +1,6 @@
+import { SearchBox } from './SearchBox'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
-import Icon from './Icon'
 import { refreshInventory, useInventory } from '../hooks/useInventory'
 import { usePersisted } from '../hooks/usePersisted'
 import Pic from './Pic'
@@ -164,18 +164,7 @@ export default function ResourcePage(): React.JSX.Element {
             </button>
           ))}
         </div>
-        <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-          <span className="text-slate-400">⌕</span>
-          <input
-            className="w-full bg-transparent outline-none placeholder:text-slate-400"
-            placeholder="Search resources by name"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <button onClick={() => setQuery('')} className="text-slate-400 hover:text-slate-200">
-            <Icon name="trash" />
-          </button>
-        </div>
+        <SearchBox value={query} onChange={setQuery} placeholder="Search resources by name" />
         <div className="relative">
           <button
             onClick={() => setSortOpen((o) => !o)}

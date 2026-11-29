@@ -1,3 +1,4 @@
+import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
@@ -12,8 +13,6 @@ import NcCard from './NcCard'
 import DrainPolarity from './DrainPolarity'
 
 // Trading > Rivens: your unveiled rivens (weapon, rank, MR, rerolls, stats) and veiled stacks.
-let gradesPromise: ReturnType<typeof window.api.getRivenGrades> | null = null
-let dataPromise: ReturnType<typeof window.api.getRivenData> | null = null
 
 const GRADES: Grade[] = ['Perfect', 'Good', 'OK', 'Bad']
 
@@ -37,8 +36,8 @@ export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): R
       // weapon is also found under its unique name + "Base"
       setWeapons(weaponLookup(c.items))
     )
-    ;(gradesPromise ??= window.api.getRivenGrades()).then(setRules)
-    ;(dataPromise ??= window.api.getRivenData()).then(setData)
+    void cache.rivenGrades().then(setRules)
+    void cache.rivenData().then(setData)
   }, [])
   const { unveiled, veiled } = useMemo(() => parseRivens(inv.data?.raw ?? {}), [inv.data])
   // Weapons you own (all gear sections), to show the variant you actually use.
@@ -96,11 +95,11 @@ export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): R
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <input
+            <SearchBox
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={setQuery}
               placeholder="Search weapon, type or stat"
-              className="w-full max-w-sm rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm outline-none placeholder:text-slate-400"
+              className="w-full max-w-sm"
             />
             <div className="flex gap-1 text-sm" role="group" aria-label="Grade">
               {GRADES.map((g) => (

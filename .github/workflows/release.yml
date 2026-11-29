@@ -38,6 +38,7 @@ jobs:
         working-directory: warframe-tracker
         run: |
           npm ci
+          npm run lint
           npm test
           npm run build:win
 

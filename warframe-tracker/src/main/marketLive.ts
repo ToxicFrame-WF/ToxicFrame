@@ -1,73 +1,131 @@
 import { BrowserWindow } from 'electron'
 import { notify } from './notify'
 import { getMarketStats } from './marketScan'
-import { getTopOrders, getItemOrders, getMyOrders } from './marketOrders'
+import { getItemOrders, getMyOrders } from './marketOrders'
+import { getBookEntry, onBookChange, bestOf, peekBook } from './orderBook'
 import { undercutsToTell } from './undercutLogic'
 import { getItemMeta } from './itemMeta'
 import { getPrefs } from './appPrefs'
-import {
-  flips,
-  liveFlip,
-  liveSet,
-  onlineBest,
-  setDeals,
-  type Best
-} from '../renderer/src/marketTools'
+import { liveFlip, liveSet, type Best } from '../renderer/src/marketTools'
 
-// Live check of Market activity's best deals: the top 10 of Set vs parts and of Flip finder are
-// priced from the orders of players online right now, after each scan and every 10 minutes.
-// A deal worth at least the chosen amount (Settings: dealAlert, 0 = off) raises a notification.
-const TOP = 10
+// Market activity's prices from players online right now: every item of a set that sells at least
+// once a day, and every flip candidate (3+ sales a day), checked over and over, oldest first, each
+// at most every RECHECK_MS. About 2,000 items at wfmFetch's pace: a full pass takes ~13 minutes.
+// Runs only while Market activity is open or deal alerts are on (Settings: dealAlert, 0 = off);
+// a deal worth at least that amount raises a notification.
+const RECHECK_MS = 5 * 60_000
+const SET_VOL = 1 // set sales per day for its parts to be watched
+const FLIP_VOL = 3 // same as flips()
+const PUBLISH_MS = 20_000 // table refreshes at most this often, however many prices change
 const REPEAT_MS = 6 * 3_600_000 // the same deal is announced again only after this long
 
 export interface LiveDeal {
   kind: 'set' | 'flip'
   slug: string
-  at: number
+  at: number // its oldest price
   profit: number | null // null: not doable right now
   buy: number
   sell: number
 }
-let live: Record<string, LiveDeal> = {}
-let running = false
+export type LivePrice = Best & { at: number }
+// The prices live in the shared order cache (orderBook.ts), saved to disk; this derives them.
+function livePrices(): Record<string, LivePrice> {
+  const out: Record<string, LivePrice> = {}
+  for (const s of Object.keys(getMarketStats().items)) {
+    const b = bestOf(s)
+    if (b) out[s] = b
+  }
+  return out
+}
+let deals: Record<string, LiveDeal> = {}
+let pageOpen = false
+let looping = false
 const told = new Map<string, number>() // deal key -> when it was announced
 
-export const getLiveDeals = (): Record<string, LiveDeal> => live
+export const getLiveDeals = (): {
+  deals: Record<string, LiveDeal>
+  prices: Record<string, LivePrice>
+} => ({ deals, prices: livePrices() })
+export const watchMarket = (open: boolean): void => {
+  pageOpen = open
+  if (open) void startLiveLoop()
+}
+const active = (): boolean => pageOpen || getPrefs().dealAlert > 0
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
-export async function liveRound(): Promise<void> {
-  const { items, sets, scanning } = getMarketStats()
-  if (running || scanning || !Object.keys(items).length) return
-  running = true
+// set items before flip candidates among the never-checked; after that, oldest first
+function due(): string[] {
+  const { items, sets } = getMarketStats()
+  const setItems = new Set(
+    Object.entries(sets)
+      .filter(([s, parts]) => parts.length && (items[s]?.vol7 ?? 0) >= SET_VOL)
+      .flatMap(([s, parts]) => [s, ...parts.map((p) => p.slug)])
+  )
+  const flipItems = Object.keys(items).filter((s) => !setItems.has(s) && items[s].vol7 >= FLIP_VOL)
+  const now = Date.now()
+  const age = (s: string): number => peekBook(s)?.fetchedAt ?? 0
+  return [...setItems, ...flipItems] // stable sort: ties keep set items first
+    .filter((s) => now - age(s) >= RECHECK_MS)
+    .sort((a, b) => age(a) - age(b))
+}
+
+export async function startLiveLoop(): Promise<void> {
+  if (looping) return
+  looping = true
   try {
-    const deals = setDeals(sets, items).slice(0, TOP)
-    const fl = flips(items).slice(0, TOP)
-    const slugs = new Set([
-      ...deals.flatMap((d) => [d.slug, ...sets[d.slug].map((p) => p.slug)]),
-      ...fl.map((f) => f.slug)
-    ])
-    const best: Record<string, Best> = {}
-    for (const s of slugs) {
-      const o = await getTopOrders(s)
-      if (o) best[s] = onlineBest(o)
-    }
-    const at = Date.now()
-    const next: Record<string, LiveDeal> = {}
-    for (const d of deals)
-      next[`set:${d.slug}`] = {
-        kind: 'set',
-        slug: d.slug,
-        at,
-        ...liveSet(d.slug, sets[d.slug], best)
+    while (active()) {
+      const list = due()
+      if (!list.length) {
+        await sleep(30_000)
+        continue
       }
-    for (const f of fl)
-      next[`flip:${f.slug}`] = { kind: 'flip', slug: f.slug, at, ...liveFlip(best[f.slug]) }
-    live = next
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('market:live', live)
+      for (const s of list) {
+        if (!active()) break
+        // a fresh enough cached entry costs no request; trouble: retried next pass
+        await getBookEntry(s, RECHECK_MS).catch(() => null)
+      }
+      await publish()
+    }
+  } finally {
+    looping = false
+  }
+}
+
+// Any item whose cached orders change (a pass, the Buy / Sell panel) refreshes the table, throttled.
+let publishTimer: ReturnType<typeof setTimeout> | null = null
+onBookChange(() => {
+  if (publishTimer) return
+  publishTimer = setTimeout(() => {
+    publishTimer = null
+    void publish()
+  }, PUBLISH_MS)
+})
+
+async function publish(): Promise<void> {
+  try {
+    const { items, sets } = getMarketStats()
+    const prices = livePrices()
+    const next: Record<string, LiveDeal> = {}
+    for (const [s, parts] of Object.entries(sets)) {
+      const all = [s, ...parts.map((p) => p.slug)]
+      if (!parts.length || !all.every((x) => prices[x])) continue
+      const at = Math.min(...all.map((x) => prices[x].at))
+      next[`set:${s}`] = {
+        kind: 'set',
+        slug: s,
+        at,
+        ...liveSet(s, parts, prices, items[s]?.med7 ?? 0)
+      }
+    }
+    for (const [s, p] of Object.entries(prices))
+      if ((items[s]?.vol7 ?? 0) >= FLIP_VOL)
+        next[`flip:${s}`] = { kind: 'flip', slug: s, at: p.at, ...liveFlip(p, items[s].med7) }
+    deals = next
+    for (const w of BrowserWindow.getAllWindows())
+      w.webContents.send('market:live', { deals, prices })
     await announce(next)
   } catch {
-    // network trouble: the next round tries again
-  } finally {
-    running = false
+    // a closed window or missing data: the next publish tries again
   }
 }
 

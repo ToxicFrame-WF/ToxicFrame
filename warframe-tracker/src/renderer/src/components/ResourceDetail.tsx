@@ -1,3 +1,4 @@
+import { SearchBox } from './SearchBox'
 import { useEffect, useState } from 'react'
 import Pic from './Pic'
 import NcCard from './NcCard'
@@ -93,15 +94,12 @@ export default function ResourceDetail({
                 )}
               </div>
               {dropSearch && (
-                <div className="mb-2 flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-2 py-1.5 text-sm">
-                  <input
-                    autoFocus
-                    className="w-full bg-transparent outline-none placeholder:text-slate-400"
-                    placeholder="Search"
-                    value={dropQuery}
-                    onChange={(e) => setDropQuery(e.target.value)}
-                  />
-                </div>
+                <SearchBox
+                  autoFocus
+                  value={dropQuery}
+                  onChange={setDropQuery}
+                  className="mb-2 !py-1.5"
+                />
               )}
               {res.drops.length === 0 &&
                 (howTo === undefined ? (

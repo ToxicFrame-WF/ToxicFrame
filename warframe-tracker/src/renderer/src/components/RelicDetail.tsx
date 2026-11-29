@@ -1,3 +1,4 @@
+import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
@@ -295,7 +296,11 @@ export default function RelicDetail({
                                   src={
                                     isForma ? (icons.forma ?? rw.image) : (rw.image ?? marketIcon)
                                   }
-                                  fallback={isForma ? rw.image : marketIcon}
+                                  fallback={[
+                                    ...(isForma ? [rw.image] : []),
+                                    ...(rw.imageAlts ?? []),
+                                    marketIcon
+                                  ]}
                                   size={32}
                                   letter={rw.item[0]}
                                 />
@@ -355,15 +360,12 @@ export default function RelicDetail({
                       </span>
                     </div>
                     {dropSearch && (
-                      <div className="mb-2 flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-2 py-1.5 text-sm">
-                        <input
-                          autoFocus
-                          className="w-full bg-transparent outline-none placeholder:text-slate-400"
-                          placeholder="Search"
-                          value={dropQuery}
-                          onChange={(e) => setDropQuery(e.target.value)}
-                        />
-                      </div>
+                      <SearchBox
+                        autoFocus
+                        value={dropQuery}
+                        onChange={setDropQuery}
+                        className="mb-2 !py-1.5"
+                      />
                     )}
                     {/* said in words too, not only by the badge in the header */}
                     {relic.vaulted && (

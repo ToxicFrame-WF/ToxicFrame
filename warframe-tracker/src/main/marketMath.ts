@@ -47,6 +47,15 @@ function oneVariant(closed: Closed[], live: Live[]): [Closed[], Live[]] {
   return [closed.filter((x) => x.subtype === pick), live.filter((x) => x.subtype === pick)]
 }
 
+// The daily median sale price (unranked, one variant, as summarize), keyed 'YYYY-MM-DD': what an
+// item was worth on the day of a trade. Days without sales have no entry.
+export function dailyMedians(p: StatsPayload): Record<string, number> {
+  const [days] = oneVariant(unranked(p.statistics_closed?.['90days'] ?? []), [])
+  const out: Record<string, number> = {}
+  for (const d of days) if (d.volume > 0) out[d.datetime.slice(0, 10)] = d.median
+  return out
+}
+
 export function summarize(p: StatsPayload, at: number): MarketStat {
   const [days, live] = oneVariant(
     unranked(p.statistics_closed?.['90days'] ?? []), // one row per day (and variant) with sales

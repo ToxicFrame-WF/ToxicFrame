@@ -202,6 +202,8 @@ test('riven stat percentages (every weapon 1.2 since dispositions were retired)'
   // middle roll (1.0): 0.0133 * 90 * 1.2 * 1.2375 * 1 * 1
   assert.equal(formatStat('WeaponCritDamageMod', s.buffs[0]!), '+177.8%')
   assert.equal(formatStat('WeaponArmorPiercingDamageMod', s.curses[0]!), '-71.3%')
+  // melee range is flat in game: "+2.3 Range", not "+234.9%" (Skiajati screenshot)
+  assert.equal(formatStat('WeaponMeleeRangeIncMod', 2.349), '+2.3')
   assert.equal(formatStat('WeaponFactionDamageGrineer', 0.5), 'x1.50')
   assert.equal(rivenStats({ ...r, buffTags: ['UnknownTag'] }, data).buffs[0], undefined)
 })
@@ -395,7 +397,7 @@ test('stats days use the local calendar day', () => {
   assert.equal(localDay(new Date(2026, 0, 5, 0, 30)), '2026-01-05')
 })
 
-import { tradeStats } from '../src/renderer/src/tradeStats.ts'
+import { priceOn, setBreakdown, tradeStats } from '../src/renderer/src/tradeStats.ts'
 test('trade log totals', () => {
   const items: Record<string, { name: string; tags: string[] }> = {
     a: { name: 'Khora Prime Set', tags: ['set', 'prime'] },
@@ -459,9 +461,101 @@ test('trade flips: parts bought and sold as a set make one set row', () => {
   )
   assert.equal(s.flips[0].trades.length, 3)
   assert.deepEqual(s.held, []) // the parts left in the set
+  // Systems (paid 35) and Neuroptics (paid 20) bought; Chassis and Blueprint farmed.
+  // Worth on the sale day 35 + 20 + 30 + 10 = 95; the 85p sale is split by those values.
+  const need = [
+    { name: 'Titania Prime Systems Blueprint', qty: 1 },
+    { name: 'Titania Prime Neuroptics Blueprint', qty: 1 },
+    { name: 'Titania Prime Chassis Blueprint', qty: 1 },
+    { name: 'Titania Prime Blueprint', qty: 1 }
+  ]
+  const worth: Record<string, number> = {
+    'Titania Prime Systems Blueprint': 35,
+    'Titania Prime Neuroptics Blueprint': 20,
+    'Titania Prime Chassis Blueprint': 30,
+    'Titania Prime Blueprint': 10
+  }
+  const seen: number[] = []
+  const b = setBreakdown(s.flips[0], need, (n, at) => {
+    seen.push(at)
+    return { v: worth[n], exact: n !== 'Titania Prime Blueprint' }
+  })!
+  assert.ok(seen.every((at) => at === 3)) // valued on the sale's day
+  assert.equal(b.farmedWorth, 40)
+  assert.equal(b.estimate, true) // one price was a fallback
+  const sys = b.parts[0]
+  assert.deepEqual([sys.bought, sys.paid, sys.farmed], [1, 35, 0])
+  assert.equal(Math.round(sys.share * 100) / 100, Math.round(((85 * 35) / 95) * 100) / 100)
+  assert.equal(Math.round(b.parts.reduce((a, p) => a + p.share * p.qty, 0)), 85) // the shares add up to the sale
+  assert.equal(
+    setBreakdown(s.flips[0], need, () => undefined),
+    undefined
+  ) // unpriced part
+  assert.equal(
+    setBreakdown(s.flips[0], undefined, () => ({ v: 1, exact: true })),
+    undefined
+  ) // set contents unknown
+})
+test('price on a day: that day, else the nearest day with sales within a week', () => {
+  const at = Date.parse('2026-11-20T15:00:00Z')
+  assert.equal(priceOn({ '2026-11-20': 9, '2026-11-19': 5 }, at), 9)
+  assert.equal(priceOn({ '2026-11-18': 7, '2026-11-23': 4 }, at), 7) // 2 days back beats 3 ahead
+  assert.equal(priceOn({ '2026-11-10': 7 }, at), undefined) // over a week away
+  assert.equal(priceOn(undefined, at), undefined)
+})
+test('trade flips: a set bought and resold is not also counted as built from parts', () => {
+  const t = (
+    at: number,
+    type: 'buy' | 'sell',
+    name: string,
+    platinum: number
+  ): {
+    at: number
+    type: 'buy' | 'sell'
+    itemId: string
+    name: string
+    platinum: number
+    quantity: number
+  } => ({
+    at,
+    type,
+    itemId: '',
+    name,
+    platinum,
+    quantity: 1
+  })
+  const s = tradeStats(
+    [
+      t(1, 'buy', 'Octavia Prime Set', 80),
+      t(2, 'buy', 'Octavia Prime Systems Blueprint', 20),
+      t(3, 'sell', 'Octavia Prime Set', 78)
+    ],
+    () => undefined
+  )
+  assert.deepEqual(
+    s.flips.map((f) => [f.name, f.profit, !!f.parts]),
+    [['Octavia Prime Set', -2, false]]
+  )
+  assert.equal(
+    setBreakdown(s.flips[0], [{ name: 'x', qty: 1 }], () => ({ v: 1, exact: true })),
+    undefined
+  ) // a plain resell has no parts
+  // two sales: one resells the bought set, the other is built from parts
+  const two = tradeStats(
+    [
+      ...s.flips[0].trades.map((e) => t(e.at, e.type, 'Octavia Prime Set', e.platinum)),
+      t(2, 'buy', 'Octavia Prime Systems Blueprint', 20),
+      t(4, 'sell', 'Octavia Prime Set', 90)
+    ],
+    () => undefined
+  )
+  assert.deepEqual(two.flips.map((f) => [f.units, !!f.parts, Math.round(f.profit)]).sort(), [
+    [1, false, 4],
+    [1, true, 64]
+  ])
 })
 test('trade busiest window: the 3-hour slot with the most sales', () => {
-  const at = (h: number) => new Date(2026, 10, 21, h).getTime() // a Saturday
+  const at = (h: number): number => new Date(2026, 10, 21, h).getTime() // a Saturday
   const s = tradeStats(
     [18, 19, 20, 9].map((h) => ({
       at: at(h),
@@ -477,7 +571,11 @@ test('trade busiest window: the 3-hour slot with the most sales', () => {
 
 import { parseAlecaFrame, mergeDays, mergeTrades, removeImported } from '../src/main/afImport.ts'
 test('AlecaFrame import: days fill gaps, sales/purchases kept, swaps skipped, no duplicates', () => {
-  const plat = (cnt: number) => ({ name: '/AF_Special/Platinum', displayName: 'Platinum', cnt })
+  const plat = (cnt: number): { name: string; displayName: string; cnt: number } => ({
+    name: '/AF_Special/Platinum',
+    displayName: 'Platinum',
+    cnt
+  })
   const json = {
     generalDataPoints: [
       {
@@ -673,7 +771,8 @@ test('auto-track: a set order is closed when all its parts were traded', () => {
     got: [{ name: 'Platinum', count: 30 }]
   }
   const orders = [{ id: 's', type: 'sell', itemId: 'set', quantity: 3, platinum: 30 }]
-  const nameOf = (id: string) => (id === 'set' ? 'Kestrel Prime Set' : undefined)
+  const nameOf = (id: string): string | undefined =>
+    id === 'set' ? 'Kestrel Prime Set' : undefined
   const plan = planTrade(trade, orders, nameOf, () => parts)!
   assert.deepEqual(
     plan.closes.map((c) => [c.order.id, c.quantity]),
@@ -691,7 +790,7 @@ test('auto-track: a set order is closed when all its parts were traded', () => {
 })
 
 test('auto-track: extra copies, items without an order, mixed trades and swaps', () => {
-  const nameOf = (id: string) => ({ a: 'Arcane Energize', b: 'Vitality' })[id]
+  const nameOf = (id: string): string | undefined => ({ a: 'Arcane Energize', b: 'Vitality' })[id]
   const orders = [
     { id: 'oa', type: 'sell', itemId: 'a', quantity: 2, platinum: 40 },
     { id: 'ob', type: 'sell', itemId: 'b', quantity: 1, platinum: 10 }
@@ -749,7 +848,7 @@ test('auto-track: extra copies, items without an order, mixed trades and swaps',
 })
 
 test('AlecaFrame import keeps everything: swaps, both sides, ranks, pictures, MR and completion', () => {
-  const plat = (cnt: number) => ({
+  const plat = (cnt: number): { name: string; displayName: string; cnt: number; rank: number } => ({
     name: '/AF_Special/Platinum',
     displayName: 'Platinum',
     cnt,
@@ -845,7 +944,9 @@ test('Steel Path incursions and bounty names from browse.wf', () => {
 
 import { buildConquests } from '../src/main/worldMath.ts'
 test('Deep / Temporal Archimedea from the world state Conquests block', () => {
-  const d = (ms: number) => ({ $date: { $numberLong: String(ms) } })
+  const d = (ms: number): { $date: { $numberLong: string } } => ({
+    $date: { $numberLong: String(ms) }
+  })
   const conquests = [
     {
       Activation: d(1000),
@@ -1060,7 +1161,7 @@ test('weekly: week starts Monday 00:00 UTC', () => {
   assert.equal(nextReset(Date.parse('2026-11-25T12:00:00Z')), Date.parse('2026-11-30T00:00:00Z'))
 })
 test('weekly: slivers spent tick Palladino, Stock gained ticks Kahl', () => {
-  const misc = (slivers: number, stock: number) => [
+  const misc = (slivers: number, stock: number): { ItemType: string; ItemCount: number }[] => [
     { ItemType: '/Lotus/Types/Gameplay/Eidolon/Resources/RivenFragment', ItemCount: slivers },
     { ItemType: '/Lotus/Types/Items/MiscItems/KahlCreds', ItemCount: stock },
     { ItemType: '/Lotus/Types/Gameplay/NarmerSorties/ArchonCrystalAmar', ItemCount: 99 }
@@ -1087,7 +1188,7 @@ test('weekly: Endgame streak counts finished weeks in a row', () => {
 
 import { icebindRuns } from '../src/renderer/src/weekly.ts'
 test('weekly: Lanthorns tick Deep, Pix Chips tick Temporal, Splicers count Icebind runs', () => {
-  const misc = (l: number, p: number, sp: number) => [
+  const misc = (l: number, p: number, sp: number): { ItemType: string; ItemCount: number }[] => [
     { ItemType: '/Lotus/Types/Gameplay/EntratiLab/Resources/EntratiLanthornBundle', ItemCount: l },
     { ItemType: '/Lotus/Types/Items/MiscItems/1999ConquestBucks', ItemCount: p },
     { ItemType: '/Lotus/Types/Items/MiscItems/RivenSplicer', ItemCount: sp }
@@ -1101,7 +1202,17 @@ test('weekly: Lanthorns tick Deep, Pix Chips tick Temporal, Splicers count Icebi
 
 import { eliteTier } from '../src/renderer/src/weekly.ts'
 test('weekly: Elite Archimedea tier from Vosfor (Deep) and Pix Chips (Temporal)', () => {
-  const c = (vosfor: number, pixChips: number) => ({
+  const c = (
+    vosfor: number,
+    pixChips: number
+  ): {
+    slivers: number
+    stock: number
+    lanthorns: number
+    splicers: number
+    vosfor: number
+    pixChips: number
+  } => ({
     slivers: 0,
     stock: 0,
     lanthorns: 0,
@@ -1158,15 +1269,31 @@ test('weekly: Elite mode spends pulses at the unlock, ticks Deep only at 37', ()
 import { summarize } from '../src/main/marketMath.ts'
 import { setDeals, flips, movers, liquidity } from '../src/renderer/src/marketTools.ts'
 const AT = Date.parse('2026-11-24T00:00:00Z')
-const daysAgo = (n: number) => new Date(AT - n * 86_400_000).toISOString()
+const daysAgo = (n: number): string => new Date(AT - n * 86_400_000).toISOString()
 test('market summary: last 7 calendar days, recent orders only, unranked only', () => {
-  const day = (ago: number, volume: number, median: number, mod_rank?: number) => ({
+  const day = (
+    ago: number,
+    volume: number,
+    median: number,
+    mod_rank?: number
+  ): { datetime: string; volume: number; median: number; mod_rank?: number } => ({
     datetime: daysAgo(ago),
     volume,
     median,
     mod_rank
   })
-  const order = (hoursAgo: number, order_type: 'buy' | 'sell', price: number) => ({
+  const order = (
+    hoursAgo: number,
+    order_type: 'buy' | 'sell',
+    price: number
+  ): {
+    datetime: string
+    order_type: 'buy' | 'sell'
+    min_price: number
+    max_price: number
+    volume: number
+    median: number
+  } => ({
     datetime: new Date(AT - hoursAgo * 3_600_000).toISOString(),
     order_type,
     min_price: price,
@@ -1197,7 +1324,19 @@ test('market summary: last 7 calendar days, recent orders only, unranked only', 
   )
 })
 test('market summary: relics use Intact only, never mixed with Radiant', () => {
-  const row = (subtype: string, order_type: 'buy' | 'sell', price: number) => ({
+  const row = (
+    subtype: string,
+    order_type: 'buy' | 'sell',
+    price: number
+  ): {
+    datetime: string
+    subtype: string
+    order_type: 'buy' | 'sell'
+    min_price: number
+    max_price: number
+    volume: number
+    median: number
+  } => ({
     datetime: daysAgo(0),
     subtype,
     order_type,
@@ -1226,8 +1365,18 @@ test('market tools: set deals, flips, movers, liquidity', () => {
   const st = {
     set: { vol7: 2, vol90: 2, med7: 100, med90: 100, low: 110 },
     a: { vol7: 5, vol90: 5, med7: 30, med90: 15, low: 30, high: 10 },
-    b: { vol7: 1, vol90: 1, med7: 20, med90: 20, low: 20, high: 19 }
+    // b's 5p listing is offline or a troll: the part is priced at its sales median
+    b: { vol7: 1, vol90: 1, med7: 20, med90: 20, low: 5, high: 19 },
+    // no sales this week: no price, so no deal
+    c: { vol7: 0, vol90: 1, med7: 0, med90: 9, low: 9 }
   }
+  assert.deepEqual(setDeals({ set: [{ slug: 'c', qty: 1 }] }, st), [])
+  // a 500p troll listing on a 20p item: resale capped at the median sale
+  const troll = { vol7: 5, vol90: 5, med7: 20, med90: 20, low: 500, high: 10 }
+  assert.deepEqual(
+    flips({ troll }).map((f) => [f.sell, f.margin]),
+    [[20, 9]]
+  )
   const d = setDeals(
     {
       set: [
@@ -1263,7 +1412,13 @@ test('trade flips: a set needing a part twice counts both bought copies', () => 
   assert.equal(s.flips[0].profit, 50)
   assert.deepEqual(s.held, [])
 })
-import { onlineBest, liveSet, liveFlip } from '../src/renderer/src/marketTools.ts'
+import {
+  onlineBest,
+  liveSet,
+  liveFlip,
+  resale,
+  untrolled
+} from '../src/renderer/src/marketTools.ts'
 test('live checks: online orders only, set and flip profit, gone when nobody sells', () => {
   const b = onlineBest({
     sell: [
@@ -1286,10 +1441,33 @@ test('live checks: online orders only, set and flip profit, gone when nobody sel
     { slug: 'a', qty: 2 },
     { slug: 'b', qty: 1 }
   ]
-  assert.deepEqual(liveSet('set', parts, best), { profit: 35, buy: 25, sell: 60 })
-  assert.equal(liveSet('set', [...parts, { slug: 'c', qty: 1 }], best).profit, null)
-  assert.deepEqual(liveFlip(b), { profit: 1, buy: 10, sell: 11 })
-  assert.equal(liveFlip({ sellers: 0, high: 5 }).profit, null)
+  assert.deepEqual(liveSet('set', parts, best, 70), { profit: 35, buy: 25, sell: 60 })
+  // the set sold for 40 this week: a 61p listing does not make it a 60p set
+  assert.deepEqual(liveSet('set', parts, best, 40), { profit: 15, buy: 25, sell: 40 })
+  assert.equal(liveSet('set', [...parts, { slug: 'c', qty: 1 }], best, 70).profit, null)
+  assert.deepEqual(liveFlip(b, 20), { profit: 1, buy: 10, sell: 11 })
+  // a lone 90p seller on a 32p item: resale capped at 32
+  assert.deepEqual(liveFlip({ low: 90, high: 20, sellers: 1 }, 32), {
+    profit: 11,
+    buy: 21,
+    sell: 32
+  })
+  // an online buyer paying over the median lifts the cap
+  assert.equal(resale({ low: 90, high: 50, sellers: 1 }, 32), 50)
+  // nobody online sells: the median; no buyer to outbid: no flip
+  assert.equal(resale({ sellers: 0 }, 32), 32)
+  assert.equal(liveFlip({ sellers: 0, low: 30 }, 20).profit, null)
+  // trolls: a 1p bait seller and a 10001p buyer among real orders are dropped
+  assert.deepEqual(untrolled([1, 20, 22, 25, 25], 24, 'sell'), [20, 22, 25, 25])
+  assert.deepEqual(untrolled([10001, 20, 18], 20, 'buy'), [20, 18])
+  // alone: the week median outvotes the troll
+  assert.deepEqual(untrolled([1], 32, 'sell'), [])
+  assert.deepEqual(untrolled([10001], 20, 'buy'), [])
+  // a lone real seller above the median stays (cheap side only), so does a buyer near it
+  assert.deepEqual(untrolled([90], 32, 'sell'), [90])
+  assert.deepEqual(untrolled([40], 20, 'buy'), [40])
+  // no week median: the orders vote alone
+  assert.deepEqual(untrolled([3, 30, 31], 0, 'sell'), [30, 31])
 })
 
 test('chat tabs: only private F-tabs give a player name', () => {
@@ -1348,9 +1526,8 @@ test('matchPart: OCR misreads, quantity, junk', () => {
   assert.equal(matchPart('xq 7 zzz', names), null)
 })
 
-test('relic value: expected, best-of-N and recommend', async () => {
-  const { expected, expectedBest, recommend, DEFAULT_OVERLAY_FILTERS } =
-    await import('../src/renderer/src/relicValue.ts')
+test('relic value: expected and best-of-N', async () => {
+  const { expected, expectedBest } = await import('../src/renderer/src/relicValue.ts')
   const relic = (id: string): never =>
     ({
       id,
@@ -1368,17 +1545,118 @@ test('relic value: expected, best-of-N and recommend', async () => {
   assert.equal(expectedBest(r, 'Intact', v, 1), 20)
   assert.equal(expectedBest(r, 'Intact', v, 2), 10 * 0.25 + 30 * 0.75) // best of two rolls
   assert.equal(expectedBest(r, 'Missing', v, 2), 0)
-  const get = (slug?: string): { price: number } => ({ price: slug?.endsWith('b') ? 100 : 1 })
-  const counts = (id: string): Record<string, number> | undefined =>
-    id === 'x' ? { Intact: 2, Radiant: 1 } : id === 'c' ? { Radiant: 3 } : undefined
-  const all = [r, relic('c'), relic('n')]
-  const top = recommend(all, counts, DEFAULT_OVERLAY_FILTERS, get, {}, new Map())
-  assert.deepEqual(
-    top.map((t) => `${t.relic.id}:${t.state}`),
-    ['x:Intact', 'x:Radiant', 'c:Radiant'] // Radiant ties keep list order
+})
+
+test('planRelics: relics with a price still loading rank last, not as 0p', async () => {
+  const { planRelics, DEFAULT_PLAN_FILTERS } = await import('../src/renderer/src/relicValue.ts')
+  const relic = (id: string): never =>
+    ({
+      id,
+      tier: 'Lith',
+      name: id,
+      vaulted: false,
+      rewards: [{ item: 'A', slug: id, rarity: 'Common', chances: { Intact: 100 } }]
+    }) as never
+  const get = (slug?: string): { price: number | null } | 'error' | undefined =>
+    slug === 'lo'
+      ? { price: 2 }
+      : slug === 'err'
+        ? 'error'
+        : slug === 'none'
+          ? undefined
+          : { price: 9 }
+  const ctx = {
+    counts: () => undefined,
+    manual: () => 0,
+    favorites: [] as string[],
+    needed: new Set<string>(),
+    heldBySlug: new Map<string, number>(),
+    get,
+    meta: {},
+    cardRefinement: 'Intact'
+  }
+  const ids = planRelics(
+    [relic('err'), relic('none'), relic('lo'), relic('hi')],
+    DEFAULT_PLAN_FILTERS,
+    ctx
   )
-  const f = { ...DEFAULT_OVERLAY_FILTERS, refinement: 'Radiant' }
-  assert.equal(recommend(all, counts, f, get, {}, new Map(), 1).length, 1)
+  assert.deepEqual(
+    ids.map((p) => p.relic.id),
+    ['hi', 'lo', 'err', 'none']
+  )
+})
+
+test('planRelics: owned refinement, filters, sorts, favorites', async () => {
+  const { planRelics, DEFAULT_PLAN_FILTERS } = await import('../src/renderer/src/relicValue.ts')
+  const relic = (id: string, tier: string, vaulted = false, b = 'b'): never =>
+    ({
+      id,
+      tier,
+      name: id,
+      vaulted,
+      rewards: [
+        { item: 'A', slug: id + 'a', rarity: 'Common', chances: { Intact: 50, Radiant: 100 } },
+        { item: 'B', slug: id + b, rarity: 'Rare', chances: { Intact: 50, Radiant: 0 } }
+      ]
+    }) as never
+  const get = (slug?: string): { price: number } => ({ price: slug?.endsWith('b') ? 100 : 1 })
+  const own: Record<string, Record<string, number>> = {
+    x: { Intact: 2 },
+    c: { Radiant: 3 },
+    v: { Intact: 1 }
+  }
+  const all = [relic('x', 'Lith'), relic('c', 'Meso'), relic('v', 'Lith', true), relic('n', 'Lith')]
+  const ctx = {
+    counts: (id: string) => own[id],
+    manual: () => 0,
+    favorites: [] as string[],
+    needed: new Set<string>(),
+    heldBySlug: new Map<string, number>(),
+    get,
+    meta: {},
+    cardRefinement: 'Radiant'
+  }
+  const ids = (f: object, c = ctx): string[] =>
+    planRelics(all, { ...DEFAULT_PLAN_FILTERS, ...f }, c).map((p) => p.relic.id)
+  const plan = planRelics(all, DEFAULT_PLAN_FILTERS, ctx)
+  // Intact-only relic is valued at Intact although the card setting is Radiant; unowned use it
+  assert.deepEqual(plan.find((p) => p.relic.id === 'x')?.states, ['Intact'])
+  assert.deepEqual(plan.find((p) => p.relic.id === 'n')?.states, ['Radiant'])
+  assert.deepEqual(ids({}), ['x', 'v', 'c', 'n']) // 50.5, 50.5, 1, 1 (ties keep list order)
+  // the Filters refinement wins
+  const rad = planRelics(all, { ...DEFAULT_PLAN_FILTERS, refinement: 'Radiant' }, ctx)
+  assert.deepEqual(rad[0].states, ['Radiant'])
+  assert.equal(rad[0].score, 1)
+  assert.deepEqual(ids({ ownership: 'owned', tier: 'Lith' }), ['x', 'v'])
+  assert.deepEqual(ids({ ownership: 'missing' }), ['n'])
+  assert.deepEqual(ids({ vaulted: 'yes' }), ['v'])
+  // bestPlat: gain up to Radiant from the refinement you'd refine (-49.5: the 100 plat reward
+  // goes); c is owned only at Radiant, so there is nothing to upgrade and it drops out
+  const up = planRelics(all, { ...DEFAULT_PLAN_FILTERS, sort: 'bestPlat' }, ctx)
+  assert.deepEqual(
+    up.map((p) => [p.relic.id, p.from, p.score]),
+    [
+      ['x', 'Intact', -49.5],
+      ['v', 'Intact', -49.5],
+      ['n', 'Intact', -49.5]
+    ]
+  )
+  // owning Intact next to Radiant: the Intact copies can still be refined
+  assert.equal(
+    planRelics(
+      all,
+      { ...DEFAULT_PLAN_FILTERS, sort: 'bestPlat' },
+      {
+        ...ctx,
+        counts: (id: string) => (id === 'c' ? { Intact: 1, Radiant: 3 } : own[id])
+      }
+    ).find((p) => p.relic.id === 'c')?.from,
+    'Intact'
+  )
+  // Radiant picked in Filters: nothing left to upgrade
+  assert.deepEqual(ids({ sort: 'bestPlat', refinement: 'Radiant' }), [])
+  assert.deepEqual(ids({ sort: 'name' }), ['n', 'v', 'x', 'c'])
+  assert.deepEqual(ids({ favFilter: 'first' }, { ...ctx, favorites: ['c'] })[0], 'c')
 })
 
 test('eraFromText reads the relic picker era label', () => {
@@ -1535,6 +1813,16 @@ test('riven finder: listing roll grades', () => {
   const low = listingGrades(l(99 * 0.9), 'T', data)[0]
   assert.equal(top?.grade, 'S')
   assert.equal(low?.grade, 'D')
+  // range comes without a unit and is flat (+2.3), not a percent to divide by 100
+  const melee = { values: { Melee: { WeaponMeleeRangeIncMod: 1 / 90 / 1.2 } } }
+  const range: RivenListing['attrs'][number] = {
+    slug: 'range',
+    name: 'Range',
+    value: 0.99 * 1.1,
+    positive: true
+  }
+  const lr = { ...l(0), attrs: [range, { ...at(99), name: 'Critical Chance' }] }
+  assert.equal(listingGrades(lr, 'Melee', melee)[0]?.grade, 'S')
 })
 
 test('riven text: icon letters, %-as-0/0 and the heavy-attack line', () => {
@@ -1850,6 +2138,27 @@ test('trade stats: a quantity-0 trade gives no NaN or Infinity', () => {
   assert.equal(s.flips.length, 0)
 })
 
+test('stats: relics sold or traded away are not "opened"', async () => {
+  const { relicsTraded } = await import('../src/main/statsMath.ts')
+  const bal = { platinum: 1, credits: 2, ducats: 3, endo: 4, aya: 5, vitus: 6 }
+  const trades = [
+    { at: 5, name: 'Old Relic', quantity: 9 }, // before the last snapshot
+    {
+      at: 20,
+      gave: [
+        { name: 'Lith A1 Relic', count: 3 },
+        { name: 'Forma', count: 1 }
+      ]
+    },
+    { at: 30, name: 'Meso B2 Relic', quantity: 1 }
+  ]
+  assert.equal(relicsTraded(trades, 10), 4)
+  let h = applySnapshot({ days: {} }, 'd', bal, 100, 0, 10)
+  h = applySnapshot(h, 'd', bal, 90, 4, 40) // 10 gone, 4 of them traded
+  assert.equal(h.days.d.relicsOpened, 6)
+  assert.equal(h.lastAt, 40)
+})
+
 test('applySnapshot keeps mr and completion already on the day', () => {
   const bal = { platinum: 1, credits: 2, ducats: 3, endo: 4, aya: 5, vitus: 6 }
   const h0 = { days: { d: { ...bal, relicsOpened: 0, mr: 30, completion: 55 } } }
@@ -1877,12 +2186,16 @@ test('toData sums relic refinements and skips zero counts', async () => {
       relics: [
         { ItemType: P + 'Bronze', ItemCount: 2 },
         { ItemType: P + 'Gold', ItemCount: 1 },
-        { ItemType: P + 'Silver', ItemCount: 0 }
+        { ItemType: P + 'Silver', ItemCount: 0 },
+        { ItemType: '/Lotus/Types/Game/Projections/T5VoidProjectionImmortalOmniA', ItemCount: 26 }
       ]
     },
     0
   )
   assert.deepEqual(d.relics[P + 'Bronze'], { Intact: 2, Flawless: 1 })
+  assert.deepEqual(d.relics['/Lotus/Types/Game/Projections/T5VoidProjectionImmortalOmniA'], {
+    Intact: 26
+  })
 })
 
 import { weekStatus, WEEKLY_TASKS } from '../src/renderer/src/weekly.ts'

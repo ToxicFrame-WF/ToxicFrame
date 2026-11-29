@@ -1,0 +1,26 @@
+{
+  "arbiState": {
+    "phase": "idle",
+    "run": null
+  },
+  "gameEvents": [
+    {
+      "type": "loading"
+    },
+    {
+      "type": "relicPicker"
+    },
+    {
+      "type": "relicPicker"
+    },
+    {
+      "type": "relicPicker"
+    },
+    {
+      "type": "relicPicker"
+    },
+    {
+      "type": "relicPicker"
+    }
+  ]
+}

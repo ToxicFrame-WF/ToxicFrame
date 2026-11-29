@@ -5,6 +5,13 @@ const api = {
   getPrice: (slug: string, force = false, rank?: number) =>
     ipcRenderer.invoke('prices:get', slug, force, rank),
   getCachedPrices: () => ipcRenderer.invoke('prices:cached'),
+  onPriceUpdates: (cb: (p: unknown[]) => void) => {
+    const listener = (_e: unknown, p: unknown[]): void => cb(p)
+    ipcRenderer.on('prices:update', listener)
+    return () => {
+      ipcRenderer.removeListener('prices:update', listener)
+    }
+  },
   getArbitrationForecast: () => ipcRenderer.invoke('arbitrations:forecast'),
   getMyOrders: () => ipcRenderer.invoke('market:myOrders'),
   getSavedOrders: () => ipcRenderer.invoke('market:savedOrders'),
@@ -152,7 +159,9 @@ const api = {
     }
   },
   getMarketStats: () => ipcRenderer.invoke('market:stats'),
+  getMarketHistory: () => ipcRenderer.invoke('market:history'),
   getLiveDeals: () => ipcRenderer.invoke('market:live'),
+  watchMarket: (open: boolean) => ipcRenderer.invoke('market:watch', open),
   onLiveDeals: (cb: (d: unknown) => void) => {
     const listener = (_e: unknown, d: unknown): void => cb(d)
     ipcRenderer.on('market:live', listener)

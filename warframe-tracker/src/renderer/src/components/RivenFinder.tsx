@@ -6,7 +6,7 @@ import { usePersisted } from '../hooks/usePersisted'
 import { listingGrades, matchListing, tagOf, type Filter, type Want } from '../rivenFilter'
 import { dealKind, dealScore, fairPrice } from '../rivenFair'
 import { trends } from '../rivenTrends'
-import { masteryCatalog } from '../apiCache'
+import { masteryCatalog, rivenCatalog, rivenData, rivenGrades } from '../apiCache'
 import { variantMap } from '../rivenVariants'
 import { takeFinderPrefill } from '../rivenFind'
 import { abbr, abbrName, gradeRiven, rivenType, type Grade } from '../rivens'
@@ -21,9 +21,6 @@ import PlatIcon from './PlatIcon'
 type Catalog = Awaited<ReturnType<typeof window.api.getRivenCatalog>>
 type Rules = Awaited<ReturnType<typeof window.api.getRivenGrades>>
 type Data = Awaited<ReturnType<typeof window.api.getRivenData>>
-let catalogP: Promise<Catalog> | null = null
-let rulesP: Promise<Rules> | null = null
-let dataP: Promise<Data> | null = null
 
 const EMPTY: Filter = { pos: [], minMatch: 0, mustNeg: false }
 const input =
@@ -326,9 +323,9 @@ export default function RivenFinder(): React.JSX.Element {
     list: null
   })
   useEffect(() => {
-    ;(catalogP ??= window.api.getRivenCatalog()).then(setCatalog)
-    ;(rulesP ??= window.api.getRivenGrades()).then(setRules)
-    ;(dataP ??= window.api.getRivenData()).then(setData)
+    void rivenCatalog().then(setCatalog)
+    void rivenGrades().then(setRules)
+    void rivenData().then(setData)
   }, [])
   useEffect(() => {
     if (!slug) return

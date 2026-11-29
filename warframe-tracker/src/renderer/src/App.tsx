@@ -106,15 +106,6 @@ function App(): React.JSX.Element {
                     </button>
                     <DataExport />
                   </span>
-                ) : page === 'arbitrations-history' ? (
-                  <button
-                    disabled
-                    title="Importing game logs is not built yet"
-                    // -my-2: the button must not make this header taller than the other tabs'
-                    className="-my-2 cursor-not-allowed rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold opacity-50"
-                  >
-                    ⤓ Import logs
-                  </button>
                 ) : page === 'weekly' ? (
                   <button
                     onClick={() => setWeeklyEditing((e) => !e)}

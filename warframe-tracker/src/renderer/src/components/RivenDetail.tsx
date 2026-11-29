@@ -150,7 +150,8 @@ export default function RivenDetail({
                         onChange={(v) => onVariant?.(v)}
                         options={variants.map((v) => ({
                           value: v.id,
-                          label: `${v.name}${v.owned ? ' (owned)' : ''}`
+                          label: v.name,
+                          tag: v.owned ? 'owned' : undefined
                         }))}
                       />
                     </label>

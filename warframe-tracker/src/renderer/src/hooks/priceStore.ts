@@ -55,6 +55,12 @@ export async function seedFromCache(): Promise<void> {
   }
 }
 
+// Prices that changed in the shared order cache (any window, any feature) arrive here.
+window.api?.onPriceUpdates((list) => {
+  for (const r of list) if (!pending.has(r.slug)) prices.set(r.slug, r)
+  emit()
+})
+
 export function requestPrices(slugs: string[]): void {
   for (const slug of slugs) {
     const cur = prices.get(slug)

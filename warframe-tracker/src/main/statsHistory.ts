@@ -1,7 +1,8 @@
 import { app } from 'electron'
 import { join } from 'path'
 import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'fs'
-import { applySnapshot, localDay, type StatsHistory } from './statsMath'
+import { applySnapshot, localDay, relicsTraded, type StatsHistory } from './statsMath'
+import { getTrades } from './tradeLog'
 
 // Saves one stats row per day each time the inventory refreshes, for the Stats page.
 const file = (): string => join(app.getPath('userData'), 'stats-history.json')
@@ -35,8 +36,9 @@ export function recordSnapshot(raw: Record<string, unknown>, relicTotal: number)
     : []
   const count = (id: string): number => misc.find((m) => m.ItemType === id)?.ItemCount ?? 0
   try {
+    const h = getStatsHistory()
     const next = applySnapshot(
-      getStatsHistory(),
+      h,
       localDay(),
       {
         platinum: num(raw.PremiumCredits),
@@ -46,7 +48,8 @@ export function recordSnapshot(raw: Record<string, unknown>, relicTotal: number)
         aya: count(AYA),
         vitus: count(VITUS)
       },
-      relicTotal
+      relicTotal,
+      h.lastAt != null ? relicsTraded(getTrades(), h.lastAt) : 0
     )
     saveStatsHistory(next)
   } catch {

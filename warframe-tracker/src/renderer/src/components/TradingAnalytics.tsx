@@ -1,4 +1,6 @@
+import { SearchBox as BaseSearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
+import { buildLookup, slugForName } from '../itemLookup'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useState } from 'react'
 import Pic from './Pic'
@@ -7,8 +9,15 @@ import { useItemMeta } from '../hooks/useItemMeta'
 import { usePersisted } from '../hooks/usePersisted'
 import { requestPrices, usePriceStore } from '../hooks/priceStore'
 import { clock } from '../clock'
-import { tradeStats, type Flip, type Trade } from '../tradeStats'
-import Icon from './Icon'
+import {
+  priceOn,
+  setBreakdown,
+  tradeStats,
+  type Breakdown,
+  type Flip,
+  type Trade
+} from '../tradeStats'
+import { partPrice } from '../marketTools'
 import WikiIcon from './WikiIcon'
 import HoverCard from './HoverCard'
 import PlatIcon from './PlatIcon'
@@ -29,7 +38,72 @@ const CAT_ICON: Record<string, string> = {
 const CATEGORIES = ['Sets', 'Arcanes', 'Other', 'Rivens', 'Relics', 'Mods', 'Prime parts']
 
 // the trades behind one resold item, for its hover card
-function FlipHistory({ f }: { f: Flip }): React.JSX.Element {
+// a set-from-parts row part by part: the sale split by what each part was worth that day, so a
+// bought part shows its own markup and the set premium shows apart from it
+function PartSplit({ f, split }: { f: Flip; split: Breakdown }): React.JSX.Element {
+  const r = (n: number): string => Math.round(n).toLocaleString()
+  const pct = (n: number): string => `${n > 0 ? '+' : ''}${Math.round(n * 100)}%`
+  const worth = split.parts.reduce((a, p) => a + p.worth * p.qty, 0)
+  const premium = f.sellAvg / worth - 1
+  const head = 'text-right text-xs !normal-case !tracking-normal text-slate-400'
+  return (
+    <div className="mt-3 flex flex-col text-sm !normal-case !tracking-normal">
+      <span className="pb-1.5 text-xs text-slate-400">
+        Set sold for {r(f.sellAvg)} p, its parts were worth {r(worth)} p together:{' '}
+        <b className={premium < 0 ? 'text-rose-300' : 'text-emerald-300'}>{pct(premium)}</b> for
+        selling them as a set.
+        {split.estimate ? " ~ some prices are this week's (no older data)." : ''}
+      </span>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_3rem_3rem_3.5rem] gap-x-3 border-b border-white/10 pb-1">
+        <span className="text-xs text-slate-400">Part</span>
+        <span className={head}>You</span>
+        <span className={head} title="What you paid for one">
+          Paid
+        </span>
+        <span className={head} title="What one sold for on its own, on the sale days">
+          Worth
+        </span>
+        <span className={head} title="Its part of the set's sale price, split by worth">
+          Earned
+        </span>
+      </div>
+      {split.parts.map((p) => {
+        const each = p.bought ? p.paid / p.bought : undefined
+        return (
+          <div
+            key={p.name}
+            className="grid grid-cols-[minmax(0,1fr)_auto_3rem_3rem_3.5rem] items-baseline gap-x-3 border-b border-white/5 py-1"
+          >
+            <span className="truncate" title={p.name}>
+              {p.name.replace(f.name.slice(0, -3), '') || p.name}
+              {p.qty > 1 ? ` ×${p.qty}` : ''}
+            </span>
+            <span className="text-right text-xs text-slate-400">
+              {[p.bought && `bought ${p.bought}`, p.farmed && `farmed ${p.farmed}`]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            <span className="text-right text-slate-300">{each == null ? '—' : r(each)}</span>
+            <span className="text-right text-slate-300">{r(p.worth)}</span>
+            <span className="text-right">
+              {r(p.share)}
+              {each != null && (
+                <b
+                  className={`block text-xs ${p.share < each ? 'text-rose-300' : 'text-emerald-300'}`}
+                  title="Markup on what you paid for this part"
+                >
+                  {pct(p.share / each - 1)}
+                </b>
+              )}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function FlipHistory({ f, split }: { f: Flip; split?: Breakdown }): React.JSX.Element {
   const day = (t: number): string =>
     new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: '2-digit' })
   const shown = f.trades.slice(-10)
@@ -65,9 +139,10 @@ function FlipHistory({ f }: { f: Flip }): React.JSX.Element {
       )}
       <span className="mt-3 text-xs !normal-case !tracking-normal text-slate-400">
         {f.parts
-          ? `Paid ${Math.round(f.buyAvg * f.units)} p for ${f.parts.reduce((a, x) => a + x.units, 0)} bought parts, sold ${f.units} set${f.units === 1 ? '' : 's'} for ${Math.round(f.sellAvg * f.units)} p. Parts you farmed count as free.`
+          ? `Paid ${Math.round(f.buyAvg * f.units)} p for ${f.parts.reduce((a, x) => a + x.units, 0)} bought parts${split ? `, farmed parts worth ${Math.round(split.farmedWorth)} p` : ''}, sold ${f.units} set${f.units === 1 ? '' : 's'} for ${Math.round(f.sellAvg * f.units)} p.`
           : `Profit: ${f.units} bought and sold, ${Math.round(f.buyAvg)} → ${Math.round(f.sellAvg)} p each.`}
       </span>
+      {split && <PartSplit f={f} split={split} />}
     </div>
   )
 }
@@ -126,27 +201,7 @@ export function SearchBox({
   const [own, setOwn] = useState('')
   const query = value ?? own
   const set = onChange ?? setOwn
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-      <span className="text-slate-400">⌕</span>
-      <input
-        value={query}
-        onChange={(e) => set(e.target.value)}
-        placeholder="Search"
-        aria-label="Search"
-        className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-slate-400"
-      />
-      {query && (
-        <button
-          onClick={() => set('')}
-          title="Clear search"
-          className="text-slate-400 hover:text-slate-200"
-        >
-          <Icon name="trash" />
-        </button>
-      )}
-    </div>
-  )
+  return <BaseSearchBox value={query} onChange={set} ariaLabel="Search" />
 }
 
 export function Empty({ children }: { children: React.ReactNode }): React.JSX.Element {
@@ -343,10 +398,18 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
     () => (period === 'all' ? Math.min(now, ...trades.map((t) => t.at)) : now - len),
     [period, now, len, trades]
   )
-  // set contents from the market scan: how many of each part a set needs (Dual Kamas Prime Blade x2)
-  const [setParts, setSetParts] = useState<MarketStats['sets']>({})
+  // from the market scan: set contents (how many of each part a set needs, Dual Kamas Prime
+  // Blade x2) and this week's prices, the fallback for days without price history
+  const [market, setMarket] = useState<Pick<MarketStats, 'sets' | 'items'>>({
+    sets: {},
+    items: {}
+  })
+  const setParts = market.sets
+  // set items' daily prices, to value a trade's parts on its own day
+  const [history, setHistory] = useState<Record<string, Record<string, number>>>({})
   useEffect(() => {
-    window.api.getMarketStats().then((m) => setSetParts(m.sets))
+    window.api.getMarketStats().then(setMarket)
+    window.api.getMarketHistory().then(setHistory)
   }, [])
   const look = useMemo(() => {
     const byId = new Map(Object.values(meta).map((e) => [e.id, e]))
@@ -383,14 +446,17 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
     [trades, look, now]
   )
   // imported trades carry no warframe.market id: find their picture and slug by name
+  const lookup = useMemo(() => buildLookup(meta, market.sets), [meta, market.sets])
   const byName = useMemo(
-    () => new Map(Object.entries(meta).map(([slug, e]) => [e.name.toLowerCase(), { ...e, slug }])),
-    [meta]
+    () => ({
+      get: (name: string) => {
+        const slug = slugForName(lookup, name)
+        return slug && meta[slug] ? { ...meta[slug], slug } : undefined
+      }
+    }),
+    [lookup, meta]
   )
-  const heldSlugs = useMemo(
-    () => held.map((h) => byName.get(h.name.toLowerCase())?.slug),
-    [held, byName]
-  )
+  const heldSlugs = useMemo(() => held.map((h) => byName.get(h.name)?.slug), [held, byName])
   useEffect(() => {
     requestPrices(heldSlugs.filter((s): s is string => !!s))
   }, [heldSlugs])
@@ -409,12 +475,42 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
   const fmt = (n: number): string => Math.round(n).toLocaleString()
   const net = stats.received - stats.spent
   const priceTrades = inRange.filter((t) => t.type !== 'trade').length
-  // margin from single-item resells only: set rows count farmed parts as free, so their
-  // percentage says "you farmed" rather than "you sold well"; they show up as profit instead
-  const single = stats.flips.filter((f) => !f.parts)
+  // markup = sold / cost - 1, where a set from parts costs the parts you bought plus what the
+  // parts you farmed sold for on the sale days (else farmed parts count as free: +400% markups)
+  const breakdowns = useMemo(() => {
+    const slugOf = (name: string): string => byName.get(name)?.slug ?? ''
+    // the sale day's price; this week's when warframe.market has none that old (estimate)
+    const price = (name: string, at: number): { v: number; exact: boolean } | undefined => {
+      const s = slugOf(name)
+      const day = priceOn(history[s], at)
+      if (day) return { v: day, exact: true }
+      const now = partPrice(market.items[s])
+      return now ? { v: now, exact: false } : undefined
+    }
+    return new Map(
+      stats.flips.map((f) => {
+        const need = setParts[slugOf(f.name)]?.map((p) => ({
+          name: meta[p.slug]?.name ?? p.slug,
+          qty: p.qty
+        }))
+        return [f, setBreakdown(f, need, price)]
+      })
+    )
+  }, [stats, setParts, market, meta, byName, history])
+  // what a row's farmed parts were worth: 0 for plain resells, undefined when unknown
+  const farmedOf = (f: Flip): number | undefined => (f.parts ? breakdowns.get(f)?.farmedWorth : 0)
+  const markup = (f: Flip): number | undefined => {
+    const w = farmedOf(f)
+    const cost = f.units * f.buyAvg + (w ?? 0)
+    return w == null || !cost ? undefined : (f.units * f.sellAvg) / cost - 1
+  }
   const setRows = stats.flips.filter((f) => f.parts)
-  const flipBuy = single.reduce((a, f) => a + f.units * f.buyAvg, 0)
-  const flipMargin = flipBuy ? single.reduce((a, f) => a + f.profit, 0) / flipBuy : undefined
+  // rows with a known cost only
+  const known = stats.flips.filter((f) => markup(f) != null)
+  const flipCost = known.reduce((a, f) => a + f.units * f.buyAvg + farmedOf(f)!, 0)
+  const flipMargin = flipCost
+    ? known.reduce((a, f) => a + f.units * f.sellAvg, 0) / flipCost - 1
+    : undefined
   const setProfit = setRows.reduce((a, f) => a + f.profit, 0)
   const setsSold = setRows.reduce((a, f) => a + f.units, 0)
   const delta = before ? net - (before.received - before.spent) : undefined
@@ -454,10 +550,15 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
   const visible = showAll || q ? rows : rows.slice(0, SHOWN)
   const cols =
     ranking === 'flips'
-      ? 'grid-cols-[minmax(0,1fr)_6rem_6rem_5rem_7rem]'
+      ? 'grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem_5rem_6rem]'
       : 'grid-cols-[minmax(0,1fr)_7rem_7rem]'
-  const small = (label: string, value: React.ReactNode, cls = ''): React.JSX.Element => (
-    <div className="flex flex-col gap-0.5">
+  const small = (
+    label: string,
+    value: React.ReactNode,
+    cls = '',
+    title?: string
+  ): React.JSX.Element => (
+    <div className="flex flex-col gap-0.5" title={title}>
       <span className="text-xs !normal-case !tracking-normal text-slate-400">{label}</span>
       <span className={`text-xl font-bold ${cls}`}>{value}</span>
     </div>
@@ -490,9 +591,12 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
               {small('Spent', <Plat value={fmt(stats.spent)} />)}
               {small('Trades', priceTrades)}
               {small(
-                'Avg resell margin',
+                'Avg resell markup',
                 flipMargin == null ? '—' : `${sign(flipMargin)}${Math.round(flipMargin * 100)}%`,
-                (flipMargin ?? 0) < 0 ? 'text-rose-300' : 'text-[#6fd0d6]'
+                (flipMargin ?? 0) < 0 ? 'text-rose-300' : 'text-[#6fd0d6]',
+                flipMargin == null
+                  ? 'Nothing both bought and sold in this period (or its set contents are not scanned yet)'
+                  : 'How much more you sold resold items for than they cost. Sets from parts cost the parts you bought plus what the parts you farmed sold for that day.'
               )}
               {setsSold > 0 && (
                 <span className="col-span-2 text-xs !normal-case !tracking-normal text-slate-400">
@@ -674,9 +778,20 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
               <span>{ranking === 'partners' ? 'Player' : 'Item'}</span>
               {ranking === 'flips' ? (
                 <>
-                  <span className="text-right">Avg buy</span>
+                  <span
+                    className="text-right"
+                    title="Per unit: what you paid (for a set, the parts you bought)"
+                  >
+                    Paid
+                  </span>
+                  <span
+                    className="text-right"
+                    title="Per set: what the parts you farmed sold for on the days you sold the sets"
+                  >
+                    Farmed worth
+                  </span>
                   <span className="text-right">Avg sell</span>
-                  <span className="text-right">Margin</span>
+                  <span className="text-right">Markup</span>
                   <span className="text-right">Profit</span>
                 </>
               ) : (
@@ -689,12 +804,13 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
             <ul>
               {visible.map((t) => {
                 const rowCls = `grid ${cols} items-center gap-3 border-t border-slate-700/70 px-5 py-2 text-sm`
+                const m = t.f && markup(t.f)
                 const cells = (
                   <>
                     <span className="flex min-w-0 items-center gap-2.5">
                       {ranking !== 'partners' && (
                         <Pic
-                          src={t.icon ?? byName.get(bundle(t.name).base.toLowerCase())?.icon ?? ''}
+                          src={t.icon ?? byName.get(bundle(t.name).base)?.icon ?? ''}
                           size={24}
                           letter={t.name[0]}
                         />
@@ -716,13 +832,29 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
                     {t.f ? (
                       <>
                         <span className="text-right text-slate-300">{fmt(t.f.buyAvg)}</span>
+                        <span
+                          className="text-right text-slate-300"
+                          title={
+                            !t.f.parts
+                              ? undefined
+                              : farmedOf(t.f) == null
+                                ? 'Unknown: the set contents or a part price are not scanned yet'
+                                : breakdowns.get(t.f)?.estimate
+                                  ? "~ some prices are this week's: warframe.market keeps 90 days"
+                                  : 'At the prices on the days the sets sold'
+                          }
+                        >
+                          {t.f.parts
+                            ? farmedOf(t.f) == null
+                              ? '?'
+                              : `${breakdowns.get(t.f)?.estimate ? '~' : ''}${fmt(farmedOf(t.f)! / t.f.units)}`
+                            : '—'}
+                        </span>
                         <span className="text-right text-slate-300">{fmt(t.f.sellAvg)}</span>
                         <span
-                          className={`text-right ${t.f.profit < 0 ? 'text-rose-300' : 'text-[#6fd0d6]'}`}
+                          className={`text-right ${(m ?? 0) < 0 ? 'text-rose-300' : 'text-[#6fd0d6]'}`}
                         >
-                          {t.f.buyAvg && !t.f.parts
-                            ? `${sign(t.f.sellAvg - t.f.buyAvg)}${Math.round((t.f.sellAvg / t.f.buyAvg - 1) * 100)}%`
-                            : '—'}
+                          {m == null ? '—' : `${sign(m)}${Math.round(m * 100)}%`}
                         </span>
                       </>
                     ) : (
@@ -742,7 +874,7 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
                     key={t.name}
                     title={bundle(t.name).label}
                     side="cursor"
-                    content={<FlipHistory f={t.f} />}
+                    content={<FlipHistory f={t.f} split={breakdowns.get(t.f)} />}
                     className={rowCls}
                   >
                     {cells}

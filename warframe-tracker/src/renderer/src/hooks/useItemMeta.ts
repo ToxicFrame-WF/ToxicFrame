@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-
-let loading: Promise<ItemMeta> | null = null
+import { itemMeta } from '../apiCache'
 
 export function useItemMeta(): ItemMeta {
   const [meta, setMeta] = useState<ItemMeta>({})
   useEffect(() => {
-    const request = loading ?? (loading = window.api.getItemMeta())
+    const request = itemMeta()
     request.then(setMeta)
   }, [])
   return meta

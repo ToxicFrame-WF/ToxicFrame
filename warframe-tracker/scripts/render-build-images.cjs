@@ -10,7 +10,15 @@ const out = (p) => path.join(root, p)
 
 async function render(svgFile, width, height) {
   const svg = fs.readFileSync(out(svgFile), 'utf8')
-  const win = new BrowserWindow({ width, height, show: false, transparent: true, frame: false, useContentSize: true, webPreferences: { offscreen: true } })
+  const win = new BrowserWindow({
+    width,
+    height,
+    show: false,
+    transparent: true,
+    frame: false,
+    useContentSize: true,
+    webPreferences: { offscreen: true }
+  })
   const html = `<html><body style="margin:0;background:transparent;overflow:hidden">${svg}</body></html>`
   await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
   await new Promise((r) => setTimeout(r, 400)) // let fonts and filters settle
@@ -46,7 +54,10 @@ app.on('window-all-closed', () => {}) // keep running between renders; we quit o
 app.whenReady().then(async () => {
   const icon = await render('build/icon.svg', 1024, 1024)
   fs.writeFileSync(out('build/icon.png'), icon.toPNG())
-  fs.writeFileSync(out('resources/icon.png'), icon.resize({ width: 512, height: 512, quality: 'best' }).toPNG())
+  fs.writeFileSync(
+    out('resources/icon.png'),
+    icon.resize({ width: 512, height: 512, quality: 'best' }).toPNG()
+  )
   fs.writeFileSync(out('build/icon.ico'), ico(icon))
   console.log('rendered build images')
   app.quit()

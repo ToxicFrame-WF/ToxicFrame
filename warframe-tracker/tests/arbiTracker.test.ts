@@ -23,7 +23,8 @@ registerHooks({
     }
   }
 })
-const { arbiLine, getArbiRuns, getArbiState } = await import('../src/main/arbiTracker.ts')
+const { arbiAbandon, arbiLine, arbiReplay, arbiReset, getArbiRuns, getArbiState } =
+  await import('../src/main/arbiTracker.ts')
 
 const run = (lines: string[]): void => lines.forEach(arbiLine)
 const RUN = [
@@ -59,9 +60,63 @@ test('a new load mid-run saves the old run as unfinished', () => {
   assert.equal(getArbiState().phase, 'recording')
 })
 
+test('a host run survives its own loading screen into the mission', () => {
+  run([
+    '1118.125 Script [Info]: ThemedSquadOverlay.lua: Host loading {"name":"SolNode64_EliteAlert"} with MissionInfo: ',
+    '1121.438 Sys [Info]: ExitState: Loading',
+    '1121.759 Sys [Info]: SyncAutoPopulatedConsumables for mission MT_TERRITORY with location SolNode64'
+  ])
+  const st = getArbiState()
+  assert.equal(st.phase, 'recording')
+  assert.equal(st.run?.role, 'host')
+  assert.equal(st.run?.mode, 'MT_TERRITORY')
+  arbiLine('1378.656 Script [Info]: TerritoryMission.lua: Players won - rewarding items')
+  assert.equal(getArbiState().run?.rotations, 1)
+})
+
+test('a replayed log resumes the open run without saving finished ones', () => {
+  const before = getArbiRuns().length
+  const first = RUN.join('\n')
+  arbiReplay(`${first}\n${RUN.slice(0, 4).join('\n')}\n60.000 Sys [Info]: tick\n`)
+  assert.equal(getArbiRuns().length, before)
+  const st = getArbiState()
+  assert.equal(st.phase, 'recording')
+  assert.equal(st.run?.drones, 1)
+  assert.ok(Math.abs(Date.now() - st.run!.startedAt - 16134) < 1000) // 60.000 - 43.866 s ago
+})
+
 test('a broken runs file is never overwritten', () => {
   const f = join(dir, 'arbiRuns.json')
   writeFileSync(f, '{broken')
   run(RUN.slice(7))
   assert.equal(readFileSync(f, 'utf8'), '{broken')
+})
+
+test('a replayed open run is closed unsaved when the game is gone', () => {
+  const before = getArbiRuns().length
+  const id = arbiReplay(`${RUN.slice(0, 4).join('\n')}\n60.000 Sys [Info]: tick\n`)
+  assert.ok(id)
+  arbiAbandon('other') // a different run is left alone
+  assert.equal(getArbiState().phase, 'recording')
+  arbiAbandon(id)
+  assert.equal(getArbiState().phase, 'done')
+  assert.equal(getArbiState().run?.completed, false)
+  assert.equal(getArbiRuns().length, before)
+})
+
+test('a new log file resets the tracker', () => {
+  run(RUN.slice(0, 3))
+  arbiReset()
+  assert.equal(getArbiState().phase, 'idle')
+})
+
+test('the saved history keeps only the newest 500 runs', () => {
+  writeFileSync(
+    join(dir, 'arbiRuns.json'),
+    JSON.stringify(Array.from({ length: 600 }, (_, i) => ({ id: `old${i}` })))
+  )
+  run(RUN)
+  const runs = getArbiRuns()
+  assert.equal(runs.length, 500)
+  assert.equal(runs[0].node, 'SolNode146')
 })

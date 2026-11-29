@@ -26,19 +26,7 @@ const TABS: { id: Tab; label: string }[] = [
 // The Void symbol in white (the wiki's picture turned white; a drawn mark if it can't load).
 function VoidMark({ size = 16 }: { size?: number }): React.JSX.Element {
   const [failed, setFailed] = useState(false)
-  if (failed)
-    return (
-      <svg viewBox="0 0 20 20" width={size} height={size} className="shrink-0" aria-hidden>
-        <path
-          d="M10 2c3 3 5 5 5 8a5 5 0 0 1-10 0c0-3 2-5 5-8z"
-          fill="none"
-          stroke="#fff"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <circle cx="10" cy="11" r="1.8" fill="#fff" />
-      </svg>
-    )
+  if (failed) return <Icon name="void" size={size} className="text-white" />
   return (
     <span style={{ filter: 'brightness(0) invert(1)' }} className="inline-flex">
       <Pic src={VOID_ICON} fallback={VOID_ICON_SMALL} size={size} onFail={() => setFailed(true)} />
@@ -49,20 +37,7 @@ function VoidMark({ size = 16 }: { size?: number }): React.JSX.Element {
 function TabIcon({ id }: { id: Tab }): React.JSX.Element {
   if (id === 'fissures') return <VoidMark />
   return id === 'timers' ? (
-    <svg
-      viewBox="0 0 20 20"
-      width="16"
-      height="16"
-      className="shrink-0"
-      aria-hidden
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    >
-      <circle cx="10" cy="10" r="7.5" />
-      <ellipse cx="10" cy="10" rx="3.2" ry="7.5" />
-      <path d="M2.5 10h15" />
-    </svg>
+    <Icon name="globe" />
   ) : (
     // warframe.market's own logo icon, turned white
     <img

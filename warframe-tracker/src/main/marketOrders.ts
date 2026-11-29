@@ -1,5 +1,6 @@
 import { wfmFetch } from './wfm'
 import { getWfmStatus, getWfmToken, wfmLogout } from './wfmAccount'
+import { getBookEntry, feedFromFull } from './orderBook'
 import { saveTrade, readSavedOrders, saveOrders } from './tradeLog'
 
 // Read-only market data: the linked account's own orders, and the top orders for any item.
@@ -47,6 +48,8 @@ export interface ItemOrder {
   status: string // 'ingame' | 'online' | 'offline' | 'invisible'
   rank?: number
   platform?: string // 'pc' | 'ps4' | 'xbox' | 'switch' | 'mobile'
+  subtype?: string // relics: 'intact' | 'exceptional' | ...
+  userSlug?: string
 }
 export interface ItemOrders {
   sell: ItemOrder[]
@@ -96,23 +99,11 @@ export async function getMyOrders(): Promise<MyOrdersResult> {
   }
 }
 
-const mapTop = (list: any[] | undefined): TopOrder[] =>
-  (list ?? []).map((o) => ({
-    id: String(o.id),
-    platinum: Number(o.platinum ?? 0),
-    quantity: Number(o.quantity ?? 1),
-    user: String(o.user?.ingameName ?? o.user?.slug ?? '?'),
-    status: String(o.user?.status ?? 'online')
-  }))
-
+// Unranked mods and Intact relics, online players only: read through the shared order cache.
 export async function getTopOrders(slug: string): Promise<TopOrders | null> {
   try {
-    const res = await wfmFetch(`${V2}/orders/item/${encodeURIComponent(slug)}/top`, {
-      headers: headers()
-    })
-    if (!res.ok) return null
-    const json = (await res.json()) as { data?: { sell?: any[]; buy?: any[] } }
-    return { sell: mapTop(json.data?.sell), buy: mapTop(json.data?.buy) }
+    const e = await getBookEntry(slug)
+    return { sell: e.sell, buy: e.buy }
   } catch {
     return null
   }
@@ -136,11 +127,14 @@ export async function getItemOrders(slug: string): Promise<ItemOrders | null> {
         user: String(o.user?.ingameName ?? o.user?.slug ?? '?'),
         status: String(o.user?.status ?? 'offline'),
         rank: typeof o.rank === 'number' ? o.rank : undefined,
-        platform: o.user?.platform ? String(o.user.platform) : undefined
+        platform: o.user?.platform ? String(o.user.platform) : undefined,
+        subtype: typeof o.subtype === 'string' ? o.subtype : undefined,
+        userSlug: o.user?.slug ? String(o.user.slug) : undefined
       }
       if (o.type === 'buy') out.buy.push(order)
       else out.sell.push(order)
     }
+    feedFromFull(slug, [...out.sell, ...out.buy])
     return out
   } catch {
     return null

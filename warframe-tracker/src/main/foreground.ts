@@ -1,45 +1,27 @@
 import { execFile } from 'child_process'
-import { readFileSync } from 'fs'
+import { isWarframeActive } from './ocr'
+import { shortCache } from './shortCache'
 
-// Fixed script, no user input. Prints the process name of the foreground window.
-const SCRIPT = `Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int p);'
-$p = 0; [void][W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(), [ref]$p)
-(Get-Process -Id $p).ProcessName`
+// The one place that answers "is Warframe in front" and "is Warframe running"; answers are shared
+// for a moment so callers asking together do not each spawn a process.
 
-// Any failure counts as "not in the foreground" so the notification still shows.
-export function isWarframeForeground(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (process.platform === 'linux') return void linuxForeground().then(resolve)
-    if (process.platform !== 'win32') return resolve(false)
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', SCRIPT],
-      { timeout: 3000, windowsHide: true },
-      (err, out) => resolve(!err && /^Warframe/i.test(String(out).trim()))
+// In front: asks the OCR helper's resident PowerShell (xdotool on Linux), so it costs milliseconds.
+// Any failure counts as "not in the foreground" so a notification still shows.
+export const isWarframeForeground = shortCache(isWarframeActive, 1000)
+
+// Running: the process list (tasklist, or pgrep on Linux); macOS never sees the game as running.
+export const isWarframeRunning = shortCache((): Promise<boolean> => {
+  if (process.platform === 'linux')
+    return new Promise(
+      (resolve) => execFile('pgrep', ['-f', 'Warframe.x64.exe'], (err) => resolve(!err)) // exit 1 = no match
     )
-  })
-}
-
-let warnedNoXdotool = false
-
-// Linux: Warframe runs under Wine/XWayland, so the X11 active window's pid belongs to the Wine process.
-function linuxForeground(): Promise<boolean> {
+  if (process.platform !== 'win32') return Promise.resolve(false)
   return new Promise((resolve) =>
-    execFile('xdotool', ['getactivewindow', 'getwindowpid'], { timeout: 3000 }, (err, out) => {
-      if (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT' && !warnedNoXdotool) {
-          warnedNoXdotool = true
-          console.warn('xdotool not found: cannot tell whether Warframe is in the foreground')
-        }
-        return resolve(false)
-      }
-      const pid = parseInt(String(out), 10)
-      if (!pid) return resolve(false)
-      try {
-        resolve(/Warframe/i.test(readFileSync(`/proc/${pid}/cmdline`, 'latin1')))
-      } catch {
-        resolve(false)
-      }
-    })
+    execFile(
+      'tasklist',
+      ['/FI', 'IMAGENAME eq Warframe.x64.exe', '/NH'],
+      { windowsHide: true },
+      (err, stdout) => resolve(!err && /Warframe\.x64\.exe/i.test(stdout))
+    )
   )
-}
+}, 2000)

@@ -1,8 +1,8 @@
-import { net } from 'electron'
+import { readExport } from './browseExports'
 
 // What each craftable thing is made of, from the game's own recipe export (via browse.wf):
 // result unique name -> [ingredient unique name, count][]. Covers parts like a Warframe's
-// Chassis, which @wfcd lists without their resources. Fetched once per session (~2 MB).
+// Chassis, which @wfcd lists without their resources. Read from the shared export file (~2 MB), built once per session.
 export type RecipeMap = Record<string, [string, number][]>
 
 let loading: Promise<RecipeMap> | null = null
@@ -13,12 +13,13 @@ export function getRecipeMap(): Promise<RecipeMap> {
 
 async function load(): Promise<RecipeMap> {
   try {
-    const res = await net.fetch('https://browse.wf/warframe-public-export-plus/ExportRecipes.json')
-    if (!res.ok) throw new Error(String(res.status))
-    const raw = (await res.json()) as Record<
-      string,
-      { resultType?: string; ingredients?: { ItemType?: string; ItemCount?: number }[] }
-    >
+    const raw =
+      await readExport<
+        Record<
+          string,
+          { resultType?: string; ingredients?: { ItemType?: string; ItemCount?: number }[] }
+        >
+      >('ExportRecipes')
     const out: RecipeMap = {}
     for (const r of Object.values(raw)) {
       if (!r.resultType || out[r.resultType] || !r.ingredients?.length) continue

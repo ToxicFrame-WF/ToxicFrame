@@ -8,6 +8,31 @@ use crate::memory::{Process, Region};
 
 const CHUNK: usize = 4 * 1024 * 1024;
 
+const PAGE: usize = 4096;
+
+/// How far to advance after reading `got` of `want` bytes. A short read means an unreadable
+/// page follows the readable part: continue past the page-rounded readable bytes (at least one page).
+fn step(want: usize, got: usize, overlap: usize) -> usize {
+    if got < want {
+        got.div_ceil(PAGE).max(1) * PAGE
+    } else {
+        want - overlap
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_read_continues_after_readable_part() {
+        assert_eq!(step(CHUNK, CHUNK, 7), CHUNK - 7);
+        assert_eq!(step(CHUNK, 3 * PAGE, 7), 3 * PAGE);
+        assert_eq!(step(CHUNK, 100, 7), PAGE);
+        assert_eq!(step(CHUNK, 0, 7), PAGE);
+    }
+}
+
 /// Returns the address of every hit (sorted), up to `max`.
 /// Regions are spread over the CPU cores; each worker reads with its own buffer.
 pub fn scan(process: &Process, regions: &[Region], pattern: &[u8], max: usize) -> Vec<usize> {
@@ -42,7 +67,7 @@ pub fn scan(process: &Process, regions: &[Region], pattern: &[u8], max: usize) -
                             if offset + want >= region.size {
                                 break;
                             }
-                            offset += if got < want { want } else { want - overlap };
+                            offset += step(want, got, overlap);
                         }
                     }
                     hits

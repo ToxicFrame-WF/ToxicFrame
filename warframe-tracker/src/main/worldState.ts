@@ -1,7 +1,7 @@
-import { app, net } from 'electron'
-import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { net } from 'electron'
+import { derived, readExport } from './browseExports'
 import { findItemImage, findItemName } from './gameData'
+import { shared } from './shared'
 import {
   buildWorldState,
   challengeName,
@@ -20,7 +20,6 @@ export type { Cycle, Fissure, RewardEntry, StockItem, WorldState } from './world
 // browse.wf's copy of the game data (ExportRegions for nodes and mission types, dict.en for
 // texts). No third-party world-state service in between.
 const FEED = 'https://api.warframe.com/cdn/worldState.php'
-const BROWSE = 'https://browse.wf/warframe-public-export-plus/'
 const UA = { 'User-Agent': 'ToxicFrame/0.1 (personal hobby tracker)' }
 
 const MAX_AGE_MS = 60 * 1000
@@ -28,7 +27,7 @@ let cache: { at: number; data: WorldState } | null = null
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-// ---- browse.wf name data (node names, mission names, texts), kept on disk for a week ----
+// ---- browse.wf name data (node names, mission names, texts), built from the shared export files ----
 const FACTION: Record<string, string> = {
   FC_GRINEER: 'Grineer',
   FC_CORPUS: 'Corpus',
@@ -41,75 +40,61 @@ const FACTION: Record<string, string> = {
   FC_DUVIRI: 'Duviri',
   FC_TENNO: 'Tenno'
 }
-const NAMES_FILE = 'worldstate-names-5.json' // -5: all mission names in title case
+const NAMES_FILE = 'worldstate-names-6.json' // derived from the shared export files, see browseExports
 // the dictionary has mission names in capitals; title case matches MISSION_TYPES and reads better
 const titleCase = (s = ''): string => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
-const NAMES_AGE = 7 * 24 * 60 * 60 * 1000
 let names: Promise<Names> | null = null
-let saved: { at: number; data: Names } | undefined // the copy on disk, even when too old
 
+async function buildNames(): Promise<Names> {
+  const [regions, dict] = await Promise.all([readExport('ExportRegions'), readExport('dict.en')])
+  const nodes: Names['nodes'] = {}
+  const missions: Record<string, string> = {}
+  for (const [id, r] of Object.entries<any>(regions)) {
+    const node = dict[r.name] ?? id
+    const system = dict[r.systemName]?.replace(/ Proxima$/, '')
+    nodes[id] = {
+      value: system ? `${node} (${system})` : node,
+      type: titleCase(dict[r.missionName]),
+      enemy: FACTION[r.faction] ?? ''
+    }
+    if (r.missionType && dict[r.missionName])
+      missions[r.missionType] ??= titleCase(dict[r.missionName])
+  }
+  // only the texts events use, not the whole 4 MB dictionary
+  const keep: Record<string, string> = {}
+  for (const [k, v] of Object.entries<string>(dict))
+    if (/\/Lotus\/Language\/(G1Quests|Events|Alerts|Menu)\//.test(k)) keep[k] = v
+  // extras (a failure only costs the nicer wording): every mission type's name, the in-game
+  // text of bounty challenges, and the oracle dictionary with the Archimedea modifiers
+  const [types, challengeList, osdict] = await Promise.all([
+    readExport('ExportMissionTypes').catch(() => ({})),
+    readExport('ExportChallenges').catch(() => ({})),
+    net
+      .fetch('https://oracle.browse.wf/dicts/en.json', { headers: UA })
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+  ])
+  for (const [mt, t] of Object.entries<any>(types))
+    if (dict[t?.name]) missions[mt] ??= titleCase(dict[t.name])
+  const challenges: Record<string, string> = {}
+  for (const [path, c] of Object.entries<any>(challengeList)) {
+    const text = dict[c?.description]?.split('\r\n').pop()
+    if (text) challenges[path] = text.split('|COUNT|').join(String(c.requiredCount ?? ''))
+  }
+  const os: Record<string, string> = {}
+  for (const [k, v] of Object.entries<string>(osdict as Record<string, string>))
+    if (/Conquest/.test(k)) os[k] = v
+  return { nodes, missions, dict: keep, challenges, os }
+}
+
+// Rebuilt only when one of its export files changed.
 export function loadNames(): Promise<Names> {
-  return (names ??= (async () => {
-    const file = join(app.getPath('userData'), NAMES_FILE)
-    try {
-      saved = JSON.parse(readFileSync(file, 'utf8'))
-      if (Date.now() - saved!.at < NAMES_AGE) return saved!.data
-    } catch {
-      // nothing saved yet
-    }
-    const get = async (n: string): Promise<any> => {
-      const res = await net.fetch(BROWSE + n, { headers: UA })
-      if (!res.ok) throw new Error(`${n} returned ${res.status}`)
-      return res.json()
-    }
-    const [regions, dict] = await Promise.all([get('ExportRegions.json'), get('dict.en.json')])
-    const nodes: Names['nodes'] = {}
-    const missions: Record<string, string> = {}
-    for (const [id, r] of Object.entries<any>(regions)) {
-      const node = dict[r.name] ?? id
-      const system = dict[r.systemName]?.replace(/ Proxima$/, '')
-      nodes[id] = {
-        value: system ? `${node} (${system})` : node,
-        type: titleCase(dict[r.missionName]),
-        enemy: FACTION[r.faction] ?? ''
-      }
-      if (r.missionType && dict[r.missionName])
-        missions[r.missionType] ??= titleCase(dict[r.missionName])
-    }
-    // only the texts events use, not the whole 4 MB dictionary
-    const keep: Record<string, string> = {}
-    for (const [k, v] of Object.entries<string>(dict))
-      if (/\/Lotus\/Language\/(G1Quests|Events|Alerts|Menu)\//.test(k)) keep[k] = v
-    // extras (a failure only costs the nicer wording): every mission type's name, the in-game
-    // text of bounty challenges, and the oracle dictionary with the Archimedea modifiers
-    const [types, challengeList, osdict] = await Promise.all([
-      get('ExportMissionTypes.json').catch(() => ({})),
-      get('ExportChallenges.json').catch(() => ({})),
-      net
-        .fetch('https://oracle.browse.wf/dicts/en.json', { headers: UA })
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}))
-    ])
-    for (const [mt, t] of Object.entries<any>(types))
-      if (dict[t?.name]) missions[mt] ??= titleCase(dict[t.name])
-    const challenges: Record<string, string> = {}
-    for (const [path, c] of Object.entries<any>(challengeList)) {
-      const text = dict[c?.description]?.split('\r\n').pop()
-      if (text) challenges[path] = text.split('|COUNT|').join(String(c.requiredCount ?? ''))
-    }
-    const os: Record<string, string> = {}
-    for (const [k, v] of Object.entries<string>(osdict as Record<string, string>))
-      if (/Conquest/.test(k)) os[k] = v
-    const data: Names = { nodes, missions, dict: keep, challenges, os }
-    try {
-      writeFileSync(file, JSON.stringify({ at: Date.now(), data }))
-    } catch {
-      // not critical
-    }
-    return data
-  })().catch((e) => {
+  return (names ??= derived(
+    NAMES_FILE,
+    ['ExportRegions', 'dict.en', 'ExportMissionTypes', 'ExportChallenges'],
+    buildNames
+  ).catch((e) => {
     names = null // try again next time
-    if (saved?.data) return saved.data // old names beat raw node ids while offline
     throw e
   }))
 }
@@ -140,7 +125,8 @@ async function getJson(url: string): Promise<any> {
   return res.json()
 }
 
-async function fetchOracle(
+const fetchOracle = shared(fetchOracleOnce)
+async function fetchOracleOnce(
   nodeName: (id: string) => string,
   nodeType: (id: string) => string,
   challengeText: Record<string, string> = {}
@@ -184,7 +170,8 @@ async function fetchOracle(
   return data
 }
 
-export async function getWorldState(): Promise<WorldState | null> {
+export const getWorldState = shared(loadWorldState)
+async function loadWorldState(): Promise<WorldState | null> {
   if (cache && Date.now() - cache.at < MAX_AGE_MS) {
     // the cycles must roll over on time, not wait for the cached minute to end
     return rollCycles(cache.data)

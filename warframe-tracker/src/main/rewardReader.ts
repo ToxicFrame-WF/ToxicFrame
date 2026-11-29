@@ -1,6 +1,7 @@
 import { desktopCapturer, nativeImage, screen, type Display, type NativeImage } from 'electron'
 import { writeFileSync } from 'fs'
-import { activeWindowRect, isWarframeActive, ocrImage, ocrTempFile } from './ocr'
+import { activeWindowRect, ocrImage, ocrTempFile } from './ocr'
+import { isWarframeForeground } from './foreground'
 import { eraFromText, isRivenButton, matchPart, screenFromTitle } from './partMatch'
 import { parseCycleCost } from '../renderer/src/rivenPlan'
 import { RIVEN_BUTTON, RIVEN_OLD_OFFSET, rewardBoxes, rivenBox } from './rewardGeometry'
@@ -13,7 +14,7 @@ export type GameArea = { display: Display; x: number; y: number; w: number; h: n
 
 // knownActive: the caller already checked that Warframe is the active window
 export async function gameArea(knownActive = false): Promise<GameArea> {
-  const r = knownActive || (await isWarframeActive()) ? await activeWindowRect() : null
+  const r = knownActive || (await isWarframeForeground()) ? await activeWindowRect() : null
   if (r) {
     const dip = screen.screenToDipRect(null, { x: r.x, y: r.y, width: r.w, height: r.h })
     const d = screen.getDisplayMatching(dip)
@@ -44,7 +45,13 @@ export async function captureArea(area: GameArea, scale = 1): Promise<NativeImag
     height: Math.round(d.size.height * d.scaleFactor * scale)
   }
   const srcs = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize })
-  const src = srcs.find((s) => s.display_id === String(d.id)) ?? srcs[0]
+  // Linux/X11 leaves display_id empty: sources then follow the display order
+  const src =
+    srcs.find((s) => s.display_id === String(d.id)) ??
+    (process.platform === 'linux'
+      ? srcs[screen.getAllDisplays().findIndex((x) => x.id === d.id)]
+      : undefined) ??
+    srcs[0]
   if (!src) throw new Error('no screen source')
   return src.thumbnail.crop({
     x: Math.round(area.x * scale),

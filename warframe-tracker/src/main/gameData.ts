@@ -1,6 +1,9 @@
-import { imageFor } from './browseIcons'
-import Items from '@wfcd/items'
+import { browseIcon, imageFor } from './browseIcons'
+import { pictureCandidates } from './pictureCandidates'
+import { wfcdItems } from './wfcdItems'
 import { slugFromName } from './marketSlug'
+import { peekItemLookup } from './itemLookup'
+import { slugFor, slugForName } from '../renderer/src/itemLookup'
 import { WIKI_WARES } from './syndicateWares'
 
 const STATES = ['Intact', 'Exceptional', 'Flawless', 'Radiant'] as const
@@ -9,6 +12,7 @@ export interface RelicReward {
   item: string
   slug?: string // warframe.market item name, used for prices, icons and ducats
   image?: string // icon of the actual part (chassis, barrel, ...), from the game data
+  imageAlts?: string[] // other places to try when that one fails to load
   rarity: string
   chances: Record<string, number> // drop chance in % per refinement state
 }
@@ -50,16 +54,17 @@ const PARENT_CATEGORIES = [
 
 // Every craftable item lists its components (barrel, chassis, ...) with their own image,
 // so map each component's unique name to that image.
-function buildPartImages(): Map<string, string> {
-  const map = new Map<string, string>()
-  const parents = new Items({ category: PARENT_CATEGORIES as never }) as unknown as {
+function buildPartImages(): Map<string, string[]> {
+  const map = new Map<string, string[]>()
+  const parents = wfcdItems(PARENT_CATEGORIES) as unknown as {
     name?: string
+    imageName?: string
     components?: { uniqueName?: string; name?: string; imageName?: string }[]
   }[]
   for (const parent of parents) {
     for (const c of parent.components ?? []) {
       if (!c.imageName) continue
-      const url = imageFor(c.uniqueName, c.imageName)!
+      const url = pictureCandidates(browseIcon(c.uniqueName), c.imageName, parent.imageName)
       if (c.uniqueName && !map.has(c.uniqueName)) map.set(c.uniqueName, url)
       // Warframe parts are rewarded as "Wukong Prime Chassis Blueprint", whose unique name
       // differs from the component's, so also index by "<item> <component>" name.
@@ -72,7 +77,7 @@ function buildPartImages(): Map<string, string> {
 
   // Plain resources and misc items (Forma, ...), keyed by name. A "Forma Blueprint" reward
   // then gets the normal Forma icon.
-  const misc = new Items({ category: ['Resources', 'Misc'] }) as unknown as {
+  const misc = wfcdItems(['Resources', 'Misc']) as unknown as {
     name?: string
     imageName?: string
     uniqueName?: string
@@ -80,7 +85,7 @@ function buildPartImages(): Map<string, string> {
   for (const m of misc) {
     if (!m.name || !m.imageName) continue
     const key = `misc:${m.name}`.toLowerCase()
-    if (!map.has(key)) map.set(key, imageFor(m.uniqueName, m.imageName)!)
+    if (!map.has(key)) map.set(key, pictureCandidates(browseIcon(m.uniqueName), m.imageName))
   }
   return map
 }
@@ -88,11 +93,16 @@ function buildPartImages(): Map<string, string> {
 // Names look like "Axi A1 Exceptional": tier, relic name, refinement state.
 const NAME_PATTERN = /^(\S+) (.+) (Intact|Exceptional|Flawless|Radiant)$/
 
+const partPictures = (c?: string[]): { image?: string; imageAlts?: string[] } => ({
+  image: c?.[0],
+  imageAlts: c?.slice(1)
+})
+
 function findPartImage(
-  images: Map<string, string>,
+  images: Map<string, string[]>,
   uniqueName?: string,
   name?: string
-): string | undefined {
+): string[] | undefined {
   if (uniqueName && images.has(uniqueName)) return images.get(uniqueName)
   if (!name) return undefined
   // rewards like "2X Forma Blueprint" use the icon of the single item
@@ -109,20 +119,23 @@ function findPartImage(
 export function loadRelics(): RelicSummary[] {
   if (cache) return cache
 
-  const raw = new Items({ category: ['Relics'] }) as unknown as RawRelic[]
+  const raw = wfcdItems(['Relics']) as unknown as RawRelic[]
 
   // group the four refinement entries of each relic together
   const groups = new Map<string, { tier: string; name: string; states: Record<string, RawRelic> }>()
   for (const r of raw) {
     const m = NAME_PATTERN.exec(r.name ?? '')
-    if (!m) continue
-    const key = `${m[1]} ${m[2]}`
-    const g = groups.get(key) ?? { tier: m[1], name: m[2], states: {} }
-    g.states[m[3]] = r
-    groups.set(key, g)
+    // "Requiem Eterna Relic" has no refinements: one entry stands for every state
+    const single = m ? null : /^(\S+) (.+) Relic$/.exec(r.name ?? '')
+    if (!m && !single) continue
+    const [tier, name] = m ? [m[1], m[2]] : [single![1], single![2]]
+    const g = groups.get(`${tier} ${name}`) ?? { tier, name, states: {} }
+    for (const s of m ? [m[3]] : STATES) g.states[s] = r
+    groups.set(`${tier} ${name}`, g)
   }
 
   const partImages = buildPartImages()
+  const look = peekItemLookup()
 
   const result: RelicSummary[] = []
   for (const g of groups.values()) {
@@ -142,8 +155,10 @@ export function loadRelics(): RelicSummary[] {
         }
         return {
           item: rw.item?.name ?? 'Unknown',
-          slug: rw.item?.warframeMarket?.urlName,
-          image: findPartImage(partImages, rw.item?.uniqueName, rw.item?.name),
+          slug:
+            rw.item?.warframeMarket?.urlName ??
+            (look && rw.item?.name ? slugForName(look, rw.item.name) : undefined),
+          ...partPictures(findPartImage(partImages, rw.item?.uniqueName, rw.item?.name)),
           rarity: rw.rarity ?? 'Unknown',
           chances
         }
@@ -152,8 +167,8 @@ export function loadRelics(): RelicSummary[] {
   }
 
   result.sort((a, b) => a.tier.localeCompare(b.tier) || a.name.localeCompare(b.name))
-  cache = result
-  return cache
+  if (look) cache = result // without item meta some slugs are missing: build again next time
+  return result
 }
 
 // Drop locations for one relic (by its Intact unique name), for the "Where to find it" list.
@@ -165,7 +180,7 @@ export function getRelicDrops(id: string): { location: string; chance: number; n
   // the relic list is built once, not on every pop-up
   relicIndex ??= new Map(
     (
-      new Items({ category: ['Relics'] }) as unknown as (RawRelic & {
+      wfcdItems(['Relics']) as unknown as (RawRelic & {
         drops?: { location?: string; chance?: number }[]
       })[]
     ).map((r) => [r.uniqueName, r])
@@ -189,14 +204,16 @@ export function getRelicDrops(id: string): { location: string; chance: number; n
 }
 
 // The in-game icon of the Void Traces resource (shown next to the trace counter).
+let voidTraceIcon: string | null | undefined
 export function getVoidTraceIcon(): string | null {
-  const items = new Items({ category: ['Resources', 'Misc'] }) as unknown as {
+  if (voidTraceIcon !== undefined) return voidTraceIcon
+  const items = wfcdItems(['Resources', 'Misc']) as unknown as {
     name?: string
     imageName?: string
     uniqueName?: string
   }[]
   const found = items.find((i) => i.name === 'Void Traces' && i.imageName)
-  return imageFor(found?.uniqueName, found?.imageName) ?? null
+  return (voidTraceIcon = imageFor(found?.uniqueName, found?.imageName) ?? null)
 }
 
 // Picture for any weapon, Warframe or mod by name (used for Baro, Prime Resurgence, the Circuit).
@@ -223,7 +240,7 @@ function indexByUnique(): void {
   if (imagesByUnique && namesByUnique) return
   imagesByUnique = new Map()
   namesByUnique = new Map()
-  const all = new Items({}) as unknown as {
+  const all = wfcdItems() as unknown as {
     uniqueName?: string
     imageName?: string
     name?: string
@@ -265,7 +282,7 @@ export function findItemImage(name: string, uniqueName?: string): string | undef
 function findImageByName(name: string): string | undefined {
   if (!imagesByName) {
     imagesByName = new Map()
-    const all = new Items({ category: IMAGE_CATEGORIES as never }) as unknown as {
+    const all = wfcdItems(IMAGE_CATEGORIES) as unknown as {
       name?: string
       imageName?: string
       uniqueName?: string
@@ -330,18 +347,30 @@ function shopKind(name: string, category?: string): ShopKind {
 let shop: Record<string, ShopItem[]> | null = null
 // the picture map changed: drop caches that hold picture URLs
 export function resetGameDataImages(): void {
+  voidTraceIcon = undefined
   cache = null
   imagesByName = null
   imagesByUnique = null
   namesByUnique = null
   shop = null
 }
+// the market slug by unique name (else wording rules); a plain name slug before item meta exists
+const shopSlug = (uniqueName: string | undefined, name: string): string => {
+  const l = peekItemLookup()
+  return (l && slugFor(l, uniqueName, name)) || slugFromName(name)
+}
+
 export function getSyndicateShop(): Record<string, ShopItem[]> {
   if (shop) return shop
   shop = {}
-  const all = new Items({
-    category: ['Mods', 'Arcanes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun'] as never
-  }) as unknown as ({
+  const all = wfcdItems([
+    'Mods',
+    'Arcanes',
+    'Primary',
+    'Secondary',
+    'Melee',
+    'Arch-Gun'
+  ]) as unknown as ({
     name?: string
     imageName?: string
     uniqueName?: string
@@ -365,7 +394,7 @@ export function getSyndicateShop(): Record<string, ShopItem[]> {
       ;(shop[src] ??= []).push({
         name: i.name,
         image: imageFor(i.uniqueName, i.imageName),
-        slug: i.tradable ? slugFromName(i.name) : undefined,
+        slug: i.tradable ? shopSlug(i.uniqueName, i.name) : undefined,
         kind: shopKind(i.name, i.category),
         card: shopCard(shopKind(i.name, i.category), i)
       })
@@ -375,24 +404,22 @@ export function getSyndicateShop(): Record<string, ShopItem[]> {
   const index = new Map(
     // only the categories these lists use: loading every item would block for a moment
     (
-      new Items({
-        category: [
-          'Mods',
-          'Arcanes',
-          'Misc',
-          'Warframes',
-          'Melee',
-          'Secondary',
-          'Primary',
-          'Resources',
-          'Gear',
-          'Pets',
-          'Skins',
-          'Sentinels',
-          'SentinelWeapons',
-          'Arch-Gun'
-        ] as never
-      }) as unknown as typeof all
+      wfcdItems([
+        'Mods',
+        'Arcanes',
+        'Misc',
+        'Warframes',
+        'Melee',
+        'Secondary',
+        'Primary',
+        'Resources',
+        'Gear',
+        'Pets',
+        'Skins',
+        'Sentinels',
+        'SentinelWeapons',
+        'Arch-Gun'
+      ]) as unknown as typeof all
     )
       .filter((i) => i.name)
       .map((i) => [i.name!, i])
@@ -409,7 +436,7 @@ export function getSyndicateShop(): Record<string, ShopItem[]> {
         image: pic
           ? imageFor(pic.uniqueName, pic.imageName)
           : `https://wiki.warframe.com/images/${encodeURIComponent(wikiFile)}`,
-        slug: i?.tradable ? slugFromName(name) : undefined,
+        slug: i?.tradable ? shopSlug(i.uniqueName, name) : undefined,
         kind,
         card: shopCard(kind, i),
         cost,
@@ -429,7 +456,7 @@ let byName: Map<
 export function setPartCounts(base: string): Map<string, number> {
   byName ??= new Map(
     (
-      new Items({}) as unknown as {
+      wfcdItems() as unknown as {
         name?: string
         components?: { name?: string; itemCount?: number; tradable?: boolean }[]
       }[]

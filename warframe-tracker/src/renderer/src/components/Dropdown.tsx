@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-export type DropdownOption = { value: string; label: string; disabled?: boolean }
+// tag: a small green chip after the label in the list, e.g. "owned"
+export type DropdownOption = { value: string; label: string; disabled?: boolean; tag?: string }
 
 // Shared replacement for the native <select> (its OS popup does not match the Night City look).
 export default function Dropdown({
@@ -218,6 +219,11 @@ export default function Dropdown({
                   {o.value === value ? '✓' : ''}
                 </span>
                 {o.label}
+                {o.tag && (
+                  <span className="ml-auto rounded-md border border-emerald-400/60 bg-emerald-500/15 px-1.5 text-[10px] text-emerald-200">
+                    {o.tag}
+                  </span>
+                )}
               </div>
             ))}
           </div>,

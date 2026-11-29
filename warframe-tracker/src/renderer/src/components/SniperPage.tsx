@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import * as cache from '../apiCache'
 import { openFinder } from '../rivenFind'
 import { oddsText, planOdds, slugTag } from '../rivenPlan'
 import { rivenType } from '../rivens'
@@ -28,8 +29,8 @@ export default function SniperPage({
   const [cat, setCat] = useState<Cat | null>(null)
   const [data, setData] = useState<Data | null>(null)
   useEffect(() => {
-    void window.api.getRivenCatalog().then(setCat)
-    void window.api.getRivenData().then(setData)
+    void cache.rivenCatalog().then(setCat)
+    void cache.rivenData().then(setData)
   }, [])
   const nameOf = (slug: string): string => cat?.attrs[slug]?.name ?? slug
   const odds = (a: Plan): string => {

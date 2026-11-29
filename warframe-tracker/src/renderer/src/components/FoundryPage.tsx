@@ -1,3 +1,4 @@
+import { SearchBox } from './SearchBox'
 import { useEffect, useMemo, useState } from 'react'
 import { useGrowingList } from '../hooks/useGrowingList'
 import * as cache from '../apiCache'
@@ -8,6 +9,7 @@ import { useWorldState } from '../hooks/useWorldState'
 import { toggleMasteryFavorite, useSettings } from '../settings'
 import Pic from './Pic'
 import NcCard from './NcCard'
+import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import WikiIcon from './WikiIcon'
 import { ShardIcon } from './ArchonShards'
 import { effectFor, inspectShards, parseInstalled } from '../archonShards'
@@ -82,16 +84,17 @@ const EMPTY: Filters = {
   helminth: undefined,
   shards: undefined
 }
-const YN_FILTERS: [keyof Filters, string, string][] = [
-  ['owned', 'IconOwned(xWhite).png', 'Owned'],
-  ['vaulted', 'IconVault(xWhite).png', 'Vaulted'],
-  ['ready', 'IconCrafted(xWhite).png', 'Ready to build'],
-  ['enoughMr', 'IconMasteryRankLocked(xWhite).png', 'Enough mastery'],
-  ['resurgence', 'Aya.png', 'Prime resurgence'],
-  ['usedFor', 'IconBundle(xWhite).png', 'Used for crafting'],
-  ['favorite', '★', 'Favorite'],
-  ['helminth', 'IconHelminth(xWhite).png', 'Helminth done'],
-  ['shards', 'IconShardPurpleSimple(xWhite).png', 'Contains archon shards']
+const ANY = { value: '', label: 'Any' }
+const YN_FILTERS: [keyof Filters, string][] = [
+  ['owned', 'Owned'],
+  ['vaulted', 'Vaulted'],
+  ['ready', 'Ready to build'],
+  ['enoughMr', 'Enough mastery'],
+  ['resurgence', 'Prime resurgence'],
+  ['usedFor', 'Used for crafting'],
+  ['favorite', 'Favorite'],
+  ['helminth', 'Helminth done'],
+  ['shards', 'Contains archon shards']
 ]
 
 export interface Card {
@@ -221,100 +224,49 @@ export default function FoundryPage(): React.JSX.Element {
             </button>
           ))}
         </div>
-        <div className="ml-auto flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-1.5 text-sm">
-          <span className="text-slate-400">⌕</span>
-          <input
-            className="w-36 bg-transparent outline-none placeholder:text-slate-400"
-            placeholder="Search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
-            <button onClick={() => setQuery('')} className="text-slate-400 hover:text-white">
-              ×
-            </button>
-          )}
-        </div>
-        <button
+        <SearchBox value={query} onChange={setQuery} className="w-56 ml-auto !py-1.5" />
+        <FiltersButton
+          open={showFilters}
+          active={nActive > 0}
+          count={nActive}
           onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold ${showFilters ? 'border-violet-400/60 bg-violet-500/20' : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'}`}
-        >
-          ⧩ Filters
-          {nActive > 0 && (
-            <span className="rounded bg-violet-600 px-1.5 text-xs text-white">{nActive}</span>
-          )}
-        </button>
+        />
       </div>
 
       {showFilters && (
-        <div className="mb-3">
-          <NcCard title={'Filter foundry'}>
-            <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-4 text-sm">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="nc-name font-semibold">Filter foundry</div>
-                <div className="flex gap-2">
-                  {nActive > 0 && (
-                    <button
-                      onClick={() => setFilters(EMPTY)}
-                      className="px-2 text-slate-300 hover:text-white"
-                    >
-                      Clear filters
-                    </button>
-                  )}
-                  <button
-                    onClick={() => setShowFilters(false)}
-                    className="rounded-lg border border-violet-400/60 bg-violet-500/15 px-3 py-1.5 font-semibold hover:bg-violet-500/25"
-                  >
-                    × Close filters
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-3 xl:grid-cols-4">
-                <Group icon="IconLotus(xWhite).png" title="Type">
-                  {(['prime', 'normal'] as const).map((v) => (
-                    <Opt
-                      key={v}
-                      on={filters.type === v}
-                      onClick={() =>
-                        setFilters({ ...filters, type: filters.type === v ? undefined : v })
-                      }
-                    >
-                      {v === 'prime' ? 'Prime' : 'Normal'}
-                    </Opt>
-                  ))}
-                </Group>
-                <Group icon="IconMastered(xWhite).png" title="Mastery">
-                  {(['mastered', 'unmastered'] as const).map((v) => (
-                    <Opt
-                      key={v}
-                      on={filters.mastery === v}
-                      onClick={() =>
-                        setFilters({ ...filters, mastery: filters.mastery === v ? undefined : v })
-                      }
-                    >
-                      {v === 'mastered' ? 'Mastered' : 'Unmastered'}
-                    </Opt>
-                  ))}
-                </Group>
-                {YN_FILTERS.map(([k, icon, title]) => (
-                  <Group key={k} icon={icon} title={title}>
-                    {(['yes', 'no'] as const).map((v) => (
-                      <Opt
-                        key={v}
-                        on={filters[k] === v}
-                        onClick={() =>
-                          setFilters({ ...filters, [k]: filters[k] === v ? undefined : v })
-                        }
-                      >
-                        {v === 'yes' ? 'Yes' : 'No'}
-                      </Opt>
-                    ))}
-                  </Group>
-                ))}
-              </div>
-            </div>
-          </NcCard>
-        </div>
+        <FilterBar active={nActive > 0} onClear={() => setFilters(EMPTY)}>
+          <FilterField
+            label="Type"
+            value={filters.type ?? ''}
+            onChange={(v) => setFilters({ ...filters, type: (v || undefined) as Filters['type'] })}
+            options={[
+              ANY,
+              { value: 'prime', label: 'Prime' },
+              { value: 'normal', label: 'Normal' }
+            ]}
+          />
+          <FilterField
+            label="Mastery"
+            value={filters.mastery ?? ''}
+            onChange={(v) =>
+              setFilters({ ...filters, mastery: (v || undefined) as Filters['mastery'] })
+            }
+            options={[
+              ANY,
+              { value: 'mastered', label: 'Mastered' },
+              { value: 'unmastered', label: 'Unmastered' }
+            ]}
+          />
+          {YN_FILTERS.map(([k, title]) => (
+            <FilterField
+              key={k}
+              label={title}
+              value={filters[k] ?? ''}
+              onChange={(v) => setFilters({ ...filters, [k]: v || undefined })}
+              options={[ANY, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]}
+            />
+          ))}
+        </FilterBar>
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
@@ -547,51 +499,5 @@ function ShardStrip({
         </div>
       )}
     </div>
-  )
-}
-
-function Group({
-  icon,
-  title,
-  children
-}: {
-  icon: string
-  title: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center gap-1.5 text-slate-200">
-        {/* a wiki file name, or a plain symbol (the favorite star, same as on the cards) */}
-        <span className="flex w-4 justify-center text-slate-400">
-          {icon.endsWith('.png') ? (
-            <WikiIcon file={icon} title={title} color="currentColor" size={16} />
-          ) : (
-            icon
-          )}
-        </span>
-        {title}
-      </div>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </div>
-  )
-}
-
-function Opt({
-  on,
-  onClick,
-  children
-}: {
-  on: boolean
-  onClick: () => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded-md border px-2.5 py-1 ${on ? 'border-violet-400/70 bg-violet-500/20 font-semibold text-white' : 'border-slate-600 text-slate-300 hover:bg-slate-700/50'}`}
-    >
-      {children}
-    </button>
   )
 }

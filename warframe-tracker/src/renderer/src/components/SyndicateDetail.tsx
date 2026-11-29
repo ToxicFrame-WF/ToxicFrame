@@ -1,3 +1,4 @@
+import { SearchBox } from './SearchBox'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import NcCard from './NcCard'
@@ -6,6 +7,7 @@ import ModCard, { type CardData } from './ModCard'
 import { RELATIONS, rankProgress, sacrifice, title } from '../syndicates'
 import type { SyndicateRow } from './SyndicateScreen'
 import PlatIcon from './PlatIcon'
+import { syndicateShop } from '../apiCache'
 
 const RED = '#ff4d5a'
 const CYAN = '#50d8e0'
@@ -23,7 +25,6 @@ interface Shop {
 }
 // where the drop data names a syndicate differently (The Hex has no shop data; Cavia and Entrati come from the wiki lists in syndicateWares.ts)
 const SHOP_NAME: Record<string, string> = { Ostrons: 'Ostron', Necraloid: 'NecraLoid' }
-let shopCache: Promise<Record<string, Shop[]>> | null = null
 
 export function Bar({ pct, color }: { pct: number; color: string }): React.JSX.Element {
   return (
@@ -73,10 +74,9 @@ export default function SyndicateDetail({
 
   useEffect(() => {
     let live = true
-    shopCache ??= window.api.getSyndicateShop()
-    shopCache.then(async (all) => {
+    syndicateShop().then(async (all) => {
       // drop data names Ostrons "Ostron"
-      const list = all[SHOP_NAME[row.name] ?? row.name] ?? []
+      const list: Shop[] = all[SHOP_NAME[row.name] ?? row.name] ?? []
       // only prices already cached here; the pop-up fetches the rest while it is open, so
       // browsing syndicates doesn't queue hundreds of market lookups
       const cached = new Map((await window.api.getCachedPrices()).map((p) => [p.slug, p.price]))
@@ -271,12 +271,12 @@ function ShopDialog({
         <NcCard title={`${name} shop`} className="min-h-0 flex-1">
           <div className="flex min-h-0 flex-1 flex-col gap-4 p-5">
             <div className="flex items-center gap-3">
-              <input
+              <SearchBox
                 autoFocus
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={setQ}
                 placeholder="Search the shop"
-                className="w-full max-w-xs rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-1.5 text-sm outline-none placeholder:text-slate-400"
+                className="w-full max-w-xs !py-1.5"
               />
               <span className="text-xs text-slate-400">
                 {shown.length} items{pricing ? ' · fetching prices…' : ''}

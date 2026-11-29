@@ -1,4 +1,5 @@
 import { tagOf, type Filter } from './rivenFilter.ts'
+import * as cache from './apiCache'
 
 // "Find similar": open the Finder on this weapon with the riven's own stats as preferred filters
 // (negative as preferred).
@@ -7,7 +8,7 @@ export async function findSimilar(
   posTags: string[],
   negTag?: string
 ): Promise<void> {
-  const cat = await window.api.getRivenCatalog()
+  const cat = await cache.rivenCatalog()
   const slug = Object.keys(cat.weapons).find((k) => cat.weapons[k].name === weaponName)
   if (!slug) return
   const melee = /^(melee|zaw)$/.test(cat.weapons[slug].rivenType)

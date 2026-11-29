@@ -1,4 +1,6 @@
+import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
+import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as cache from '../apiCache'
@@ -358,8 +360,6 @@ export default function MyOrders({
     )
   }
 
-  const pill = (active: boolean): string =>
-    `rounded-lg px-3 py-1 text-xs ${active ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`
   const iconBtn =
     'flex h-7 w-7 items-center justify-center rounded-md text-slate-300 hover:bg-slate-800 disabled:opacity-40'
   const numBtn = 'rounded px-1 font-bold hover:bg-slate-700/70 disabled:cursor-default'
@@ -666,24 +666,7 @@ export default function MyOrders({
           ))}
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-            <span className="text-slate-400">⌕</span>
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search"
-              className="w-28 bg-transparent outline-none placeholder:text-slate-400"
-            />
-            {query && (
-              <button
-                onClick={() => setQuery('')}
-                title="Clear search"
-                className="text-slate-400 hover:text-slate-200"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+          <SearchBox value={query} onChange={setQuery} className="w-44" />
           <Dropdown
             label="Sort"
             value={sort}
@@ -695,38 +678,44 @@ export default function MyOrders({
               { value: 'quantity', label: 'Quantity' }
             ]}
           />
-          <button
+          <FiltersButton
+            open={showFilters}
+            active={typeFilter !== 'all' || visFilter !== 'all'}
+            count={[typeFilter, visFilter].filter((f) => f !== 'all').length}
             onClick={() => setShowFilters((s) => !s)}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${
-              showFilters || typeFilter !== 'all' || visFilter !== 'all'
-                ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
-                : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'
-            }`}
-          >
-            ▼ Filters
-          </button>
+          />
         </div>
       </div>
 
       {showFilters && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-slate-900/50 px-3 py-2 text-xs text-slate-400">
-          <span className="flex items-center gap-1">
-            Type
-            {(['all', 'sell', 'buy'] as TypeFilter[]).map((t) => (
-              <button key={t} onClick={() => setTypeFilter(t)} className={pill(typeFilter === t)}>
-                {t[0].toUpperCase() + t.slice(1)}
-              </button>
-            ))}
-          </span>
-          <span className="flex items-center gap-1">
-            Visibility
-            {(['all', 'visible', 'hidden'] as VisFilter[]).map((v) => (
-              <button key={v} onClick={() => setVisFilter(v)} className={pill(visFilter === v)}>
-                {v[0].toUpperCase() + v.slice(1)}
-              </button>
-            ))}
-          </span>
-        </div>
+        <FilterBar
+          active={typeFilter !== 'all' || visFilter !== 'all'}
+          onClear={() => {
+            setTypeFilter('all')
+            setVisFilter('all')
+          }}
+        >
+          <FilterField
+            label="Type"
+            value={typeFilter}
+            onChange={(v) => setTypeFilter(v as TypeFilter)}
+            options={[
+              { value: 'all', label: 'Any' },
+              { value: 'sell', label: 'Sell' },
+              { value: 'buy', label: 'Buy' }
+            ]}
+          />
+          <FilterField
+            label="Visibility"
+            value={visFilter}
+            onChange={(v) => setVisFilter(v as VisFilter)}
+            options={[
+              { value: 'all', label: 'Any' },
+              { value: 'visible', label: 'Visible' },
+              { value: 'hidden', label: 'Hidden' }
+            ]}
+          />
+        </FilterBar>
       )}
 
       {/* column headers */}

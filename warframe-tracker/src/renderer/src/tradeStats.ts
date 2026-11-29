@@ -76,6 +76,75 @@ export interface Held {
   paid: number // units * average buy price
 }
 
+const DAY_MS = 86_400_000
+// An item's price on a day: the median sale of the nearest day with sales, up to a week away.
+// `hist` = 'YYYY-MM-DD' (UTC, as warframe.market) -> median.
+export function priceOn(hist: Record<string, number> | undefined, at: number): number | undefined {
+  if (!hist) return undefined
+  for (let off = 0; off <= 7; off++)
+    for (const dir of off ? [-1, 1] : [0]) {
+      const v = hist[new Date(at + dir * off * DAY_MS).toISOString().slice(0, 10)]
+      if (v) return v
+    }
+  return undefined
+}
+
+// one part of a set-from-parts row
+export interface PartLine {
+  name: string
+  qty: number // per set
+  worth: number // one of it on its own, on the days the sets sold
+  bought: number // units you bought for these sets
+  paid: number // platinum for those
+  farmed: number // units you farmed
+  share: number // what one of it earned of a set sale: the sale split by worth
+}
+export interface Breakdown {
+  parts: PartLine[]
+  farmedWorth: number // all farmed units at their worth
+  estimate: boolean // some price is today's, not the sale day's
+}
+// A set-from-parts row part by part: each part valued on the days the sets sold (`price` says if
+// that is the day's price or a fallback), the sale split across the parts by those values.
+// Undefined for other rows, unknown set contents, or a part without any price.
+export function setBreakdown(
+  f: Flip,
+  need: { name: string; qty: number }[] | undefined, // one set's parts
+  price: (name: string, at: number) => { v: number; exact: boolean } | undefined
+): Breakdown | undefined {
+  if (!f.parts || !need?.length) return undefined
+  const sales = f.trades.filter((e) => e.type === 'sell' && !e.item)
+  if (!sales.length) return undefined
+  let estimate = false
+  const parts: PartLine[] = []
+  for (const p of need) {
+    let sum = 0
+    let n = 0
+    for (const s of sales) {
+      const r = price(p.name, s.at)
+      if (!r) return undefined
+      if (!r.exact) estimate = true
+      sum += r.v * s.quantity
+      n += s.quantity
+    }
+    const mine = f.parts.filter((b) => b.name === p.name)
+    const bought = mine.reduce((a, b) => a + b.units, 0)
+    parts.push({
+      name: p.name,
+      qty: p.qty,
+      worth: sum / n,
+      bought,
+      paid: mine.reduce((a, b) => a + b.paid, 0),
+      farmed: Math.max(0, p.qty * f.units - bought),
+      share: 0
+    })
+  }
+  const total = parts.reduce((a, p) => a + p.worth * p.qty, 0)
+  if (!total) return undefined
+  for (const p of parts) p.share = (f.sellAvg * p.worth) / total
+  return { parts, farmedWorth: parts.reduce((a, p) => a + p.farmed * p.worth, 0), estimate }
+}
+
 // game path of an imported item -> category (no warframe.market tags for those)
 export function pathCategory(path = ''): string {
   if (path === 'set') return 'Sets'
@@ -175,13 +244,17 @@ export function tradeStats(
   const usedInSets = new Map<string, number>()
   for (const set of per.sell.values()) {
     if (!set.name.endsWith(' Set')) continue
+    // set sales go to sets you bought whole first (their own resell row), the rest to parts:
+    // one sale was counted on both rows
+    const sets = set.quantity - (per.buy.get(set.name)?.quantity ?? 0)
+    if (sets <= 0) continue
     const prefix = set.name.slice(0, -3)
     const parts: { name: string; units: number; paid: number }[] = []
     for (const b of per.buy.values()) {
       if (b.name === set.name || !b.name.startsWith(prefix)) continue
       const spare =
         b.quantity - (per.sell.get(b.name)?.quantity ?? 0) - (usedInSets.get(b.name) ?? 0)
-      const units = Math.min(spare, set.quantity * perSet(b.name))
+      const units = Math.min(spare, sets * perSet(b.name))
       if (units <= 0) continue
       usedInSets.set(b.name, (usedInSets.get(b.name) ?? 0) + units)
       parts.push({ name: b.name, units, paid: (units * b.platinum) / b.quantity })
@@ -197,10 +270,10 @@ export function tradeStats(
     out.flips.push({
       name: set.name,
       icon: set.icon,
-      units: set.quantity,
-      buyAvg: paid / set.quantity,
+      units: sets,
+      buyAvg: paid / sets,
       sellAvg,
-      profit: set.platinum - paid,
+      profit: sets * sellAvg - paid,
       trades: [...(history.get(set.name) ?? []).filter((e) => e.type === 'sell'), ...partBuys].sort(
         (x, y) => x.at - y.at
       ),

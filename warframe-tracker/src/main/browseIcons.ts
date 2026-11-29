@@ -1,13 +1,13 @@
-import { app, net } from 'electron'
+import { app } from 'electron'
 import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { readFileSync } from 'fs'
+import { derived, readExport } from './browseExports'
 
 // Item pictures from browse.wf (credit: https://browse.wf). Every item in the game's export files
 // has an `icon` path; https://browse.wf + that path is the picture. One map game path -> icon path,
-// built from the exports and kept on disk for a week. Blueprints have no icon of their own and
+// built from the shared export files (see browseExports) and rebuilt when they change. Blueprints have no icon of their own and
 // show what they build.
 const BASE = 'https://browse.wf'
-const EXPORTS = 'https://browse.wf/warframe-public-export-plus/'
 const FILES = [
   'ExportWarframes',
   'ExportWeapons',
@@ -25,8 +25,8 @@ const FILES = [
   'ExportBoosters',
   'ExportAbilities'
 ]
-const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
-const file = (): string => join(app.getPath('userData'), 'browse-icons.json')
+const MAP_FILE = 'browse-icons-2.json' // built by derived(): { key, data }
+const file = (): string => join(app.getPath('userData'), MAP_FILE)
 
 let icons: Record<string, string> | null = null
 let refreshing: Promise<void> | null = null
@@ -65,51 +65,50 @@ export const allBrowseIcons = (): Record<string, string> => {
 }
 
 function loadSaved(): void {
+  // the map as last built, used at once; the shared export files are checked behind it
   try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8')) as {
-      at: number
-      icons: Record<string, string>
-    }
-    icons = saved.icons
-    if (Date.now() - saved.at > MAX_AGE_MS) void refreshBrowseIcons()
+    icons = (JSON.parse(readFileSync(file(), 'utf8')) as { data: Record<string, string> }).data
   } catch {
     icons = {}
-    void refreshBrowseIcons()
   }
+  void refreshBrowseIcons()
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function refreshBrowseIcons(): Promise<void> {
   return (refreshing ??= (async () => {
-    const map: Record<string, string> = {}
-    for (const f of FILES) {
-      try {
-        const res = await net.fetch(`${EXPORTS}${f}.json`)
-        if (!res.ok) continue
-        for (const [k, v] of Object.entries<any>(await res.json()))
-          if (v && typeof v.icon === 'string') map[k] = v.icon
-      } catch {
-        // one missing file only costs its pictures
-      }
-    }
-    try {
-      // blueprints show what they build
-      const res = await net.fetch(`${EXPORTS}ExportRecipes.json`)
-      if (res.ok)
-        for (const [k, v] of Object.entries<any>(await res.json()))
-          if (!map[k] && v?.resultType && map[v.resultType]) map[k] = map[v.resultType]
-    } catch {
-      // keep the rest
-    }
-    if (Object.keys(map).length < 1000) return // a bad download: keep what we had
+    let rebuilt = false
+    const map = await derived(
+      MAP_FILE,
+      [...FILES, 'ExportRecipes'],
+      async () => {
+        rebuilt = true
+        const map: Record<string, string> = {}
+        for (const f of FILES) {
+          try {
+            for (const [k, v] of Object.entries<any>(await readExport(f)))
+              if (v && typeof v.icon === 'string') map[k] = v.icon
+          } catch {
+            // one missing file only costs its pictures
+          }
+        }
+        try {
+          // blueprints show what they build
+          for (const [k, v] of Object.entries<any>(await readExport('ExportRecipes')))
+            if (!map[k] && v?.resultType && map[v.resultType]) map[k] = map[v.resultType]
+        } catch {
+          // keep the rest
+        }
+        return map
+      },
+      (m) => Object.keys(m).length >= 1000 // a bad download: do not keep it
+    )
+    if (!rebuilt || Object.keys(map).length < 1000) return
     icons = map
     for (const fn of updatedHooks) fn()
-    try {
-      writeFileSync(file(), JSON.stringify({ at: Date.now(), icons: map }))
-    } catch {
-      // not critical
-    }
-  })().finally(() => {
-    refreshing = null
-  }))
+  })()
+    .catch((e) => console.error('Picture map not refreshed:', e))
+    .finally(() => {
+      refreshing = null
+    }))
 }

@@ -6,6 +6,7 @@
     "src/preload/**/*",
     // renderer logic files the main process imports (electron-free, shared)
     "src/renderer/src/hotkeys.ts",
+    "src/renderer/src/itemLookup.ts",
     "src/renderer/src/localDay.ts",
     "src/renderer/src/marketTools.ts",
     "src/renderer/src/rivenFair.ts",

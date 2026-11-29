@@ -12,6 +12,8 @@ export interface ArbiRun {
   rotations: number | null // null: this mode's rotations are not visible in the log
   lastRotationAt?: number // wall clock ms of the newest rotation; the countdown restarts from it
   drones: number
+  droneTimes?: number[] // wall clock ms of each new drone, for the spawn rate chart
+  rotationTimes?: number[] // wall clock ms of each completed rotation
   completed: boolean
   vitus: number // expected Vitus Essence
 }
@@ -42,6 +44,7 @@ declare global {
     item: string
     slug?: string
     image?: string
+    imageAlts?: string[]
     rarity: string
     chances: Record<string, number>
   }
@@ -63,14 +66,25 @@ declare global {
     high?: number
     at: number
   }
-  // a top deal priced from online players' orders (see src/main/marketLive.ts)
+  // a deal priced from online players' orders (see src/main/marketLive.ts)
   interface LiveDeal {
     kind: 'set' | 'flip'
     slug: string
-    at: number
+    at: number // its oldest price
     profit: number | null
     buy: number
     sell: number
+  }
+  // one item's best online orders and when they were checked
+  interface LivePrice {
+    low?: number
+    high?: number
+    sellers: number
+    at: number
+  }
+  interface LiveMarket {
+    deals: Record<string, LiveDeal>
+    prices: Record<string, LivePrice>
   }
   interface MarketProgress {
     scanning: boolean
@@ -173,7 +187,7 @@ declare global {
   }
   type ItemMeta = Record<
     string,
-    { id: string; name: string; tags: string[]; icon?: string; ducats: number }
+    { id: string; gameRef?: string; name: string; tags: string[]; icon?: string; ducats: number }
   >
   interface MyOrder {
     id: string
@@ -463,6 +477,7 @@ declare global {
       getRelics: () => Promise<RelicSummary[]>
       getPrice: (slug: string, force?: boolean, rank?: number) => Promise<PriceResult>
       getCachedPrices: () => Promise<PriceResult[]>
+      onPriceUpdates: (cb: (p: PriceResult[]) => void) => () => void
       getWorldState: () => Promise<WorldState | null>
       getArbitrations: () => Promise<ArbitrationInfo>
       getArbitrationForecast: () => Promise<ArbitrationSlot[]>
@@ -575,8 +590,11 @@ declare global {
       getArchonShards: () => Promise<ArchonShard[]>
       getStatsHistory: () => Promise<{ days: Record<string, DayStat> }>
       getMarketStats: () => Promise<MarketStats>
-      getLiveDeals: () => Promise<Record<string, LiveDeal>>
-      onLiveDeals: (cb: (d: Record<string, LiveDeal>) => void) => () => void
+      // set items: slug -> 'YYYY-MM-DD' -> median sale price that day
+      getMarketHistory: () => Promise<Record<string, Record<string, number>>>
+      getLiveDeals: () => Promise<LiveMarket>
+      watchMarket: (open: boolean) => Promise<void>
+      onLiveDeals: (cb: (d: LiveMarket) => void) => () => void
       onNavigate: (cb: (page: string) => void) => () => void
       getOverlayState: () => Promise<OverlayState>
       closeOverlay: () => void

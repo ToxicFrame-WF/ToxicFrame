@@ -1,4 +1,6 @@
+import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
+import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInventory } from '../hooks/useInventory'
@@ -238,9 +240,9 @@ export default function MyContracts({
   useEffect(() => {
     let live = true
     Promise.all([
-      window.api.getRivenCatalog(),
-      window.api.getRivenData(),
-      window.api.getRivenGrades(),
+      cache.rivenCatalog(),
+      cache.rivenData(),
+      cache.rivenGrades(),
       cache.masteryCatalog()
     ])
       .then(
@@ -372,8 +374,6 @@ export default function MyContracts({
   }
 
   const filterCount = (kind !== 'all' ? 1 : 0) + (vis !== 'all' ? 1 : 0) + (onlyMissing ? 1 : 0)
-  const chip = (active: boolean): string =>
-    `rounded-lg px-3 py-1 text-xs ${active ? 'bg-violet-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`
 
   return (
     <div className="p-5 text-slate-100">
@@ -514,20 +514,7 @@ export default function MyContracts({
             </button>
           ))}
         <div className="ml-auto flex items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-1.5 text-sm">
-            <span className="text-slate-400">⌕</span>
-            <input
-              className="w-32 bg-transparent outline-none placeholder:text-slate-400"
-              placeholder="Search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button onClick={() => setQuery('')} className="text-slate-400 hover:text-white">
-                ✕
-              </button>
-            )}
-          </div>
+          <SearchBox value={query} onChange={setQuery} className="w-52 !py-1.5" />
           <Dropdown
             label="Sort"
             value={sort}
@@ -539,44 +526,54 @@ export default function MyContracts({
               { value: 'price-low', label: 'Price: low to high' }
             ]}
           />
-          <button
+          <FiltersButton
+            open={showFilters}
+            active={filterCount > 0}
+            count={filterCount}
             onClick={() => setShowFilters(!showFilters)}
-            className={`${btn} hover:bg-slate-800 ${showFilters ? 'border-violet-400/60' : ''}`}
-          >
-            ⧩ Filters{filterCount ? ` (${filterCount})` : ''}
-          </button>
+          />
         </div>
       </div>
 
       {showFilters && (
-        <div className="mb-3 flex flex-wrap gap-6 rounded-xl border border-slate-700 bg-slate-800/50 p-4 text-sm">
-          <div>
-            <div className="mb-1 text-slate-400">Type</div>
-            <div className="flex gap-1">
-              {(['all', 'direct', 'auction'] as const).map((k) => (
-                <button key={k} onClick={() => setKind(k)} className={chip(kind === k)}>
-                  {k === 'all' ? 'All' : k === 'direct' ? 'Direct sale' : 'Auction'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="mb-1 text-slate-400">Visibility</div>
-            <div className="flex gap-1">
-              {(['all', 'visible', 'hidden'] as const).map((k) => (
-                <button key={k} onClick={() => setVis(k)} className={chip(vis === k)}>
-                  {k[0].toUpperCase() + k.slice(1)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <div className="mb-1 text-slate-400">Inventory</div>
-            <button onClick={() => setOnlyMissing(!onlyMissing)} className={chip(onlyMissing)}>
-              Not found only
-            </button>
-          </div>
-        </div>
+        <FilterBar
+          active={filterCount > 0}
+          onClear={() => {
+            setKind('all')
+            setVis('all')
+            setOnlyMissing(false)
+          }}
+        >
+          <FilterField
+            label="Type"
+            value={kind}
+            onChange={(v) => setKind(v as typeof kind)}
+            options={[
+              { value: 'all', label: 'Any' },
+              { value: 'direct', label: 'Direct sale' },
+              { value: 'auction', label: 'Auction' }
+            ]}
+          />
+          <FilterField
+            label="Visibility"
+            value={vis}
+            onChange={(v) => setVis(v as typeof vis)}
+            options={[
+              { value: 'all', label: 'Any' },
+              { value: 'visible', label: 'Visible' },
+              { value: 'hidden', label: 'Hidden' }
+            ]}
+          />
+          <FilterField
+            label="Inventory"
+            value={onlyMissing ? 'missing' : ''}
+            onChange={(v) => setOnlyMissing(v === 'missing')}
+            options={[
+              { value: '', label: 'Any' },
+              { value: 'missing', label: 'Not found only' }
+            ]}
+          />
+        </FilterBar>
       )}
 
       {loading && !result ? (
@@ -1223,7 +1220,7 @@ function SimilarListings({ c }: { c: Contract }): React.JSX.Element {
   const [st, setSt] = useState<{ list: RivenListing[]; cat: Catalog } | 'err' | null>(null)
   useEffect(() => {
     let live = true
-    Promise.all([window.api.searchRivenAuctions(c.weaponSlug), window.api.getRivenCatalog()])
+    Promise.all([window.api.searchRivenAuctions(c.weaponSlug), cache.rivenCatalog()])
       .then(([list, cat]) => live && setSt({ list, cat }))
       .catch(() => live && setSt('err'))
     return () => {

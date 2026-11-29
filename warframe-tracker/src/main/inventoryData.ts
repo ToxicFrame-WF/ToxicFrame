@@ -29,11 +29,14 @@ export const relicTotal = (relics: HelperOutput['relics']): number =>
 export function toData(out: HelperOutput, fetchedAt: number): InventoryData {
   const relics: Record<string, Record<string, number>> = {}
   for (const r of out.relics ?? []) {
-    const m = RELIC.exec(r.ItemType ?? '')
-    if (!m || !r.ItemCount) continue // zero-count rows own nothing: skipped on purpose
-    const id = m[1] + 'Bronze'
+    const type = r.ItemType ?? ''
+    if (!r.ItemCount) continue // zero-count rows own nothing: skipped on purpose
+    const m = RELIC.exec(type)
+    // a relic without a refinement suffix (Requiem Eterna) is owned as itself, Intact
+    if (!m && !type.startsWith('/Lotus/Types/Game/Projections/')) continue
+    const id = m ? m[1] + 'Bronze' : type
     const states = (relics[id] ??= {})
-    const state = STATE_BY_SUFFIX[m[2]]
+    const state = m ? STATE_BY_SUFFIX[m[2]] : 'Intact'
     states[state] = (states[state] ?? 0) + r.ItemCount
   }
   const rank = out.mastery?.rank

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import NcCard from './NcCard'
 import Pic from './Pic'
+import Icon from './Icon'
 import PlatIcon from './PlatIcon'
 import { Empty, Plat, SearchBox } from './TradingAnalytics'
 import { useItemMeta } from '../hooks/useItemMeta'
 import { usePersisted } from '../hooks/usePersisted'
-import { flips, liquidity, movers, setDeals } from '../marketTools'
+import { flips, isFresh, liquidity, movers, partPrice, setDeals } from '../marketTools'
 import { useNow } from '../hooks/useWorldState'
 import { updateSettings, useSettings } from '../settings'
 
@@ -19,14 +20,14 @@ const TABS = [
     label: 'Set vs parts',
     icon: '⚙',
     about:
-      'Buy every part at its lowest sell order, sell the set at this week’s median price. Profit before your time.'
+      'Buy every part from the cheapest online seller, sell the set just under the cheapest one (never above this week’s median unless a buyer pays more). Profit before your time.'
   },
   {
     id: 'flips',
     label: 'Flip finder',
     icon: '⇄',
     about:
-      'Gap between the best buy order and the lowest sell order, on items selling 3+ a day: place a buy order just above, resell just under.'
+      'Place a buy order just above the best online buyer, resell just under the cheapest online seller (never above this week’s median unless a buyer pays more). Items selling 3+ a day.'
   },
   {
     id: 'movers',
@@ -49,6 +50,7 @@ interface Row {
   cells: React.ReactNode[]
   nums: number[] // the same columns as numbers, for sorting
   parts?: { slug: string; qty: number }[] // set rows
+  est?: boolean // week-median estimate, not online prices
 }
 
 // open an item in the right panel's Buy / Sell tab (App listens for this)
@@ -91,46 +93,41 @@ function ItemButton({
         aria-label={`${name} price history on warframe.market`}
         className="shrink-0 px-1 text-slate-400 hover:text-[#6fd0d6]"
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="14"
-          height="14"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-        </svg>
+        <Icon name="external" size={14} />
       </a>
     </span>
   )
 }
 
-// live check result next to a name: profit from online players' orders, or "gone"
-function LiveTag({ deal, now }: { deal?: LiveDeal; now: number }): React.JSX.Element | null {
-  if (!deal) return null
+// where a row's numbers come from: online orders (and how old), "gone", or a week-median estimate
+function LiveTag({ deal, now }: { deal?: LiveDeal; now: number }): React.JSX.Element {
+  const tag = 'shrink-0 border px-1 text-xs !normal-case !tracking-normal'
+  if (!deal)
+    return (
+      <span
+        title="Not checked online yet: this week's median sale prices, an estimate"
+        className={`${tag} border-white/15 text-slate-500`}
+      >
+        est.
+      </span>
+    )
   const ago = Math.max(0, Math.round((now - deal.at) / 60_000))
   const when = ago < 1 ? 'just now' : `${ago} min ago`
   if (deal.profit == null)
     return (
       <span
-        title={`Nobody online sells ${deal.kind === 'set' ? 'every part or the set' : 'this'} right now (checked ${when})`}
-        className="shrink-0 border border-white/15 px-1 text-xs !normal-case !tracking-normal text-slate-400"
+        title={`Nobody online sells ${deal.kind === 'set' ? 'every part' : 'this'} right now (checked ${when}). Numbers: this week's medians.`}
+        className={`${tag} border-white/15 text-slate-400`}
       >
         gone
       </span>
     )
   return (
     <span
-      title={`${deal.kind === 'set' ? `Online now: parts ${deal.buy} p, list the set at ${deal.sell} p` : `Online now: buy order at ${deal.buy} p, resell at ${deal.sell} p`} (checked ${when})`}
-      className={`inline-flex shrink-0 items-center gap-1 border px-1 text-xs !normal-case !tracking-normal ${deal.profit > 0 ? 'border-emerald-400/50 text-emerald-300' : 'border-rose-400/50 text-rose-300'}`}
+      title={`${deal.kind === 'set' ? `Online now: parts ${deal.buy} p, sell the set at ${deal.sell} p` : `Online now: buy order at ${deal.buy} p, resell at ${deal.sell} p`} (checked ${when})`}
+      className={`${tag} border-emerald-400/50 text-emerald-300`}
     >
-      live {deal.profit > 0 ? '+' : ''}
-      {deal.profit}
-      <PlatIcon size={12} /> · {when}
+      live · {when}
     </span>
   )
 }
@@ -141,11 +138,16 @@ export function MarketActivity(): React.JSX.Element {
   const [progress, setProgress] = useState<MarketProgress | null>(null)
   const [tab, setTab] = usePersisted<Tab>('Market.tab', 'sets')
   const [rising, setRising] = usePersisted('Market.rising', true)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = usePersisted('Market.query', '')
   const [showAll, setShowAll] = useState(false)
   const [open, setOpen] = useState<string | null>(null) // set row showing its parts
-  const [sort, setSort] = useState<{ tab: Tab; col: number; desc: boolean } | null>(null)
-  const [live, setLive] = useState<Record<string, LiveDeal>>({})
+  // the clicked column per tab (none = the tool's own order), kept like the tab itself
+  const [sorts, setSorts] = usePersisted<Partial<Record<Tab, { col: number; desc: boolean }>>>(
+    'Market.sort',
+    {}
+  )
+  const sort = sorts[tab]
+  const [live, setLive] = useState<LiveMarket>({ deals: {}, prices: {} })
   const settings = useSettings()
   // the threshold to restore when deal alerts are switched back on
   const [lastDeal, setLastDeal] = usePersisted('Market.lastDealAlert', 30)
@@ -153,17 +155,31 @@ export function MarketActivity(): React.JSX.Element {
   const now = useNow(60_000)
   useEffect(() => {
     void window.api.getLiveDeals().then(setLive)
-    return window.api.onLiveDeals(setLive)
+    void window.api.watchMarket(true) // online prices are checked while this page is open
+    const off = window.api.onLiveDeals(setLive)
+    return () => {
+      off()
+      void window.api.watchMarket(false)
+    }
   }, [])
+  // a price older than LIVE_FRESH_MS counts as not checked (est.), e.g. one saved before a restart
+  const deals = useMemo(
+    () => Object.fromEntries(Object.entries(live.deals).filter(([, d]) => isFresh(d.at, now))),
+    [live, now]
+  )
   const liveOf = (slug: string): LiveDeal | undefined =>
-    tab === 'sets' ? live[`set:${slug}`] : tab === 'flips' ? live[`flip:${slug}`] : undefined
+    deals[`${tab === 'sets' ? 'set' : 'flip'}:${slug}`]
 
   useEffect(() => {
     const load = (): void => void window.api.getMarketStats().then(setStats)
+    let last = Date.now()
     load()
     void window.api.startMarketScan() // does nothing when the data is fresh or a scan runs
     return window.api.onMarketProgress((p) => {
       setProgress(p)
+      // the stats map is big: refill the table every 10 s during a scan and once when it ends
+      if (p.scanning && Date.now() - last < 10_000) return
+      last = Date.now()
       load()
     })
   }, [])
@@ -174,19 +190,41 @@ export function MarketActivity(): React.JSX.Element {
   const perDay = (n: number): string => (n >= 10 ? fmt(n) : n.toFixed(1))
 
   const rows: Row[] = useMemo(() => {
+    // online prices where checked; this week's medians (greyed) until then
     if (tab === 'sets')
-      return setDeals(stats?.sets ?? {}, items).map((d) => ({
-        slug: d.slug,
-        cells: [fmt(d.partsCost), fmt(d.setPrice), d.profit, perDay(d.vol7)],
-        nums: [d.partsCost, d.setPrice, d.profit, d.vol7],
-        parts: stats?.sets[d.slug]
-      }))
-    if (tab === 'flips')
-      return flips(items).map((f) => ({
-        slug: f.slug,
-        cells: [fmt(f.buy), fmt(f.sell), f.margin, perDay(f.vol7)],
-        nums: [f.buy, f.sell, f.margin, f.vol7]
-      }))
+      return setDeals(stats?.sets ?? {}, items).map((d) => {
+        const l = deals[`set:${d.slug}`]
+        const n =
+          l?.profit != null
+            ? [l.buy, l.sell, l.profit, d.vol7]
+            : [d.partsCost, d.setPrice, d.profit, d.vol7]
+        return {
+          slug: d.slug,
+          est: l?.profit == null,
+          cells: [fmt(n[0]), fmt(n[1]), n[2], perDay(n[3])],
+          nums: n,
+          parts: stats?.sets[d.slug]
+        }
+      })
+    if (tab === 'flips') {
+      // checked items stay only while the online margin is worth it (flips()'s 5p)
+      const checked = Object.values(deals)
+        .filter((d) => d.kind === 'flip' && d.profit != null && d.profit >= 5)
+        .map((d) => ({
+          slug: d.slug,
+          cells: [fmt(d.buy), fmt(d.sell), d.profit, perDay(items[d.slug]?.vol7 ?? 0)],
+          nums: [d.buy, d.sell, d.profit!, items[d.slug]?.vol7 ?? 0]
+        }))
+      const unchecked = flips(items)
+        .filter((f) => !deals[`flip:${f.slug}`])
+        .map((f) => ({
+          slug: f.slug,
+          est: true,
+          cells: [fmt(f.buy), fmt(f.sell), f.margin, perDay(f.vol7)],
+          nums: [f.buy, f.sell, f.margin, f.vol7]
+        }))
+      return [...checked, ...unchecked]
+    }
     if (tab === 'movers')
       return movers(items)
         .filter((m) => (rising ? m.change > 0 : m.change < 0))
@@ -200,7 +238,7 @@ export function MarketActivity(): React.JSX.Element {
       cells: [fmt(l.price), perDay(l.vol7), l.value, ''],
       nums: [l.price, l.vol7, l.value, 0]
     }))
-  }, [tab, stats, items, rising]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tab, stats, items, rising, deals]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const heads =
     tab === 'sets'
@@ -213,17 +251,16 @@ export function MarketActivity(): React.JSX.Element {
   const q = query.trim().toLowerCase()
   const matched = q ? rows.filter((r) => name(r.slug).toLowerCase().includes(q)) : rows
   // a clicked column header sorts by it (again: the other way); none = the tool's own order
-  // live-checked rows first, best live profit first (gone ones after); then the scan's order
+  // checked rows first, best online profit first; then unchecked in the scan's order; gone last
   const liveRank = (slug: string): number => {
     const l = liveOf(slug)
-    return !l ? -Infinity : l.profit == null ? -1e9 : l.profit
+    return !l ? -1e9 : l.profit == null ? -Infinity : l.profit
   }
-  const found =
-    sort && sort.tab === tab
-      ? [...matched].sort((a, b) => (a.nums[sort.col] - b.nums[sort.col]) * (sort.desc ? -1 : 1))
-      : tab === 'sets' || tab === 'flips'
-        ? [...matched].sort((a, b) => liveRank(b.slug) - liveRank(a.slug))
-        : matched
+  const found = sort
+    ? [...matched].sort((a, b) => (a.nums[sort.col] - b.nums[sort.col]) * (sort.desc ? -1 : 1))
+    : tab === 'sets' || tab === 'flips'
+      ? [...matched].sort((a, b) => liveRank(b.slug) - liveRank(a.slug))
+      : matched
   const visible = showAll || q ? found : found.slice(0, SHOWN)
   const scanned = Object.keys(items).length
   const scanning = progress?.scanning ?? stats?.scanning ?? false
@@ -306,9 +343,10 @@ export function MarketActivity(): React.JSX.Element {
             <PlatIcon size={16} />
           </label>
           <span className="text-xs !normal-case !tracking-normal text-slate-400">
-            The top 10 of Set vs parts and Flip finder are re-priced from online players every 10
-            minutes (the “live” tags). Lists fill in while the scan runs. Order prices are the best
-            listed in the last hour, online or not: check live orders before trading.
+            While this page is open (or deal alerts are on), Set vs parts and Flip finder are priced
+            from players online now: every set item and flip candidate, re-checked every 5–15
+            minutes (the “live” tags). Greyed “est.” rows are not checked yet and use this week’s
+            median sales.
           </span>
         </div>
       </NcCard>
@@ -360,11 +398,13 @@ export function MarketActivity(): React.JSX.Element {
           <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_7rem_6rem] gap-3 border-t border-slate-700 bg-slate-900/40 px-5 py-2 text-xs text-slate-300">
             <span>Item</span>
             {heads.map((h, i) => {
-              const on = sort?.tab === tab && sort.col === i
+              const on = sort?.col === i
               return h ? (
                 <button
                   key={i}
-                  onClick={() => setSort({ tab, col: i, desc: on ? !sort.desc : true })}
+                  onClick={() =>
+                    setSorts((s) => ({ ...s, [tab]: { col: i, desc: on ? !sort.desc : true } }))
+                  }
                   aria-label={`Sort by ${h}${on ? (sort.desc ? ', now highest first' : ', now lowest first') : ''}`}
                   className={`nc-quiet justify-self-end border-0 bg-transparent p-0 text-right text-xs hover:text-white ${on ? 'text-[#6fd0d6]' : 'text-slate-300'}`}
                 >
@@ -398,10 +438,15 @@ export function MarketActivity(): React.JSX.Element {
                     </button>
                   )}
                   <ItemButton slug={r.slug} name={name(r.slug)} icon={meta[r.slug]?.icon} />
-                  <LiveTag deal={liveOf(r.slug)} now={now} />
+                  {(tab === 'sets' || tab === 'flips') && (
+                    <LiveTag deal={liveOf(r.slug)} now={now} />
+                  )}
                 </span>
                 {r.cells.map((c, i) => (
-                  <span key={i} className="text-right text-slate-300">
+                  <span
+                    key={i}
+                    className={`text-right text-slate-300 ${r.est ? 'opacity-50' : ''}`}
+                  >
                     {value(i, c)}
                   </span>
                 ))}
@@ -409,6 +454,8 @@ export function MarketActivity(): React.JSX.Element {
               {open === r.slug &&
                 r.parts?.map((p) => {
                   const st = items[p.slug]
+                  const lp = live.prices[p.slug]
+                  const price = lp?.low ?? partPrice(st)
                   return (
                     <div
                       key={p.slug}
@@ -420,8 +467,17 @@ export function MarketActivity(): React.JSX.Element {
                         icon={meta[p.slug]?.icon}
                         small
                       />
-                      <span className="text-right text-slate-300">
-                        {st?.low != null ? fmt(st.low * p.qty) : '—'}
+                      <span
+                        title={
+                          lp?.low != null
+                            ? 'Cheapest online seller'
+                            : lp
+                              ? "Nobody online sells this now: this week's median sale"
+                              : "Not checked online yet: this week's median sale"
+                        }
+                        className={`text-right text-slate-300 ${lp?.low != null ? '' : 'opacity-50'}`}
+                      >
+                        {price ? fmt(price * p.qty) : '—'}
                       </span>
                       <span />
                       <span />

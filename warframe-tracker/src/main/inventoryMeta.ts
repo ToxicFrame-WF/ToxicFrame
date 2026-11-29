@@ -1,11 +1,13 @@
 // Display metadata for the Inventory page: mods, arcanes and prime parts keyed by their internal
 // unique name, so the renderer can turn raw inventory entries into cards. Built once from
-// @wfcd/items and cached. Plat prices come from warframe.market (priceService) and ducats from
+// @wfcd/items and cached. Plat prices come from warframe.market (orderBook) and ducats from
 // itemMeta in the renderer; this only supplies names, images, rarity, max rank and the market slug.
 
 import { imageFor } from './browseIcons'
-import Items from '@wfcd/items'
+import { wfcdItems } from './wfcdItems'
 import { slugFromName } from './marketSlug'
+import { peekItemLookup } from './itemLookup'
+import { buildLookup, slugFor } from '../renderer/src/itemLookup'
 import { WIKI_WARES } from './syndicateWares'
 import { BARO_MODS } from './baroMods'
 import { WIKI_RESOURCES } from './wikiResources'
@@ -80,8 +82,13 @@ const PART_PARENTS = [
 // The wiki's full mod card (e.g. PrimedReachMod.png) instead of the small texture; cache suffix dropped.
 const modImage = (m: RawMod): string | undefined =>
   m.wikiaThumbnail?.split('?')[0] ?? imageFor(m.uniqueName, m.imageName)
+// the shared item lookup (unique name first, then wording rules); plain name slug until item meta exists
+const lookup = (): ReturnType<typeof peekItemLookup> => peekItemLookup()
+const slugOf = (uniqueName: string | undefined, name: string): string =>
+  slugFor(lookup() ?? emptyLookup, uniqueName, name) ?? slugFromName(name)
+const emptyLookup = buildLookup({})
 const marketSlug = (m: RawMod): string | undefined =>
-  m.warframeMarket?.urlName ?? (m.tradable && m.name ? slugFromName(m.name) : undefined)
+  m.warframeMarket?.urlName ?? (m.tradable && m.name ? slugOf(m.uniqueName, m.name) : undefined)
 
 let cache: InventoryMeta | null = null
 
@@ -89,7 +96,7 @@ export function getInventoryMeta(): InventoryMeta {
   if (cache) return cache
   const meta: InventoryMeta = {}
 
-  for (const m of new Items({ category: ['Mods'] }) as unknown as RawMod[]) {
+  for (const m of wfcdItems(['Mods']) as unknown as RawMod[]) {
     if (!m.uniqueName) continue
     meta[m.uniqueName] = {
       kind: 'mod',
@@ -104,7 +111,7 @@ export function getInventoryMeta(): InventoryMeta {
     }
   }
 
-  for (const a of new Items({ category: ['Arcanes'] }) as unknown as RawArcane[]) {
+  for (const a of wfcdItems(['Arcanes']) as unknown as RawArcane[]) {
     if (!a.uniqueName) continue
     meta[a.uniqueName] = {
       kind: 'arcane',
@@ -119,7 +126,7 @@ export function getInventoryMeta(): InventoryMeta {
   }
 
   // Prime (and other tradable) parts are the components of craftable items.
-  for (const parent of new Items({ category: PART_PARENTS as never }) as unknown as RawParent[]) {
+  for (const parent of wfcdItems(PART_PARENTS) as unknown as RawParent[]) {
     for (const c of parent.components ?? []) {
       if (!c.uniqueName || meta[c.uniqueName]) continue
       if (!c.ducats && !c.tradable) continue // skip plain build components with no trade value
@@ -135,7 +142,8 @@ export function getInventoryMeta(): InventoryMeta {
         slug:
           c.warframeMarket?.urlName ??
           (c.tradable && c.name
-            ? slugFromName(
+            ? slugOf(
+                c.uniqueName,
                 `${parent.name ?? ''} ${c.name}${
                   /^(Warframes|Archwing)$/.test(parent.category ?? '') && c.name !== 'Blueprint'
                     ? ' Blueprint'
@@ -156,27 +164,32 @@ export function getInventoryMeta(): InventoryMeta {
   for (const [key, m] of Object.entries(meta)) {
     if (m.kind !== 'part' || !/\/Recipes\/.*Component$/.test(key)) continue
     const bp = key.replace(/Component$/, 'Blueprint')
-    meta[bp] ??= { ...m, name: `${m.name} Blueprint` }
+    meta[bp] ??= { ...m, name: `${m.name} Blueprint`, slug: lookup()?.refToSlug[bp] ?? m.slug }
   }
 
   // Misc: other tradable things (fish, Ayatan treasures, scenes, Prisma weapons, Necramech parts).
   // The renderer only shows the ones warframe.market lists.
-  for (const i of new Items({
-    category: ['Fish', 'Misc', 'Resources', 'Primary', 'Secondary', 'Melee']
-  }) as unknown as RawMod[]) {
+  for (const i of wfcdItems([
+    'Fish',
+    'Misc',
+    'Resources',
+    'Primary',
+    'Secondary',
+    'Melee'
+  ]) as unknown as RawMod[]) {
     if (!i.uniqueName || !i.tradable || !i.name || meta[i.uniqueName]) continue
     meta[i.uniqueName] = {
       kind: 'misc',
       name: i.name,
       image: modImage(i),
-      slug: i.warframeMarket?.urlName ?? slugFromName(i.name),
+      slug: i.warframeMarket?.urlName ?? slugOf(i.uniqueName, i.name),
       tradable: true,
       isPrime: Boolean(i.isPrime)
     }
   }
 
-  cache = meta
-  return cache
+  if (lookup()) cache = meta // without item meta the slugs are name guesses: build again next time
+  return meta
 }
 
 // Resource catalog for the Resource inventory page: every craftable-resource-like item, keyed by
@@ -196,7 +209,7 @@ let resourceCache: ResourceMeta[] | null = null
 export function getResourceCatalog(): ResourceMeta[] {
   if (resourceCache) return resourceCache
   const out = new Map<string, ResourceMeta>()
-  for (const i of new Items({ category: ['Resources', 'Misc'] }) as unknown as (RawMod & {
+  for (const i of wfcdItems(['Resources', 'Misc']) as unknown as (RawMod & {
     description?: string
     drops?: { location?: string; chance?: number; type?: string }[]
   })[]) {
@@ -378,7 +391,7 @@ let modIndex: Map<string, RawModFull> | null = null
 export function getModDetail(uniqueName: string): ModDetail | null {
   if (!modIndex) {
     modIndex = new Map()
-    for (const m of new Items({ category: ['Mods', 'Arcanes'] }) as unknown as RawModFull[])
+    for (const m of wfcdItems(['Mods', 'Arcanes']) as unknown as RawModFull[])
       if (m.uniqueName) modIndex.set(m.uniqueName, m)
   }
   const m = modIndex.get(uniqueName)
@@ -559,7 +572,7 @@ function mapComponents(name: string, comps: RawFrame['components']): WarframeDet
 export function getWarframeDetail(uniqueName: string): WarframeDetail | null {
   if (!frameIndex) {
     frameIndex = new Map()
-    for (const f of new Items({ category: ['Warframes'] }) as unknown as RawFrame[])
+    for (const f of wfcdItems(['Warframes']) as unknown as RawFrame[])
       if (f.uniqueName) frameIndex.set(f.uniqueName, f)
   }
   const f = frameIndex.get(uniqueName)
@@ -628,7 +641,7 @@ let weaponIndex: Map<string, RawWeapon> | null = null
 export function getItemDetail(uniqueName: string): ItemDetail | null {
   if (!weaponIndex) {
     weaponIndex = new Map()
-    for (const w of new Items({ category: WEAPON_CATS as never }) as unknown as RawWeapon[])
+    for (const w of wfcdItems(WEAPON_CATS) as unknown as RawWeapon[])
       if (w.uniqueName) weaponIndex.set(w.uniqueName, w)
   }
   const w = weaponIndex.get(uniqueName)

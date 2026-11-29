@@ -3,7 +3,7 @@ import { join } from 'path'
 import { readFileSync, renameSync, writeFileSync } from 'fs'
 import { wfmFetch } from './wfm'
 import { getItemMeta } from './itemMeta'
-import { summarize, type MarketStat, type StatsPayload } from './marketMath'
+import { dailyMedians, summarize, type MarketStat, type StatsPayload } from './marketMath'
 
 // Market activity's data: every warframe.market item's 90-day statistics and every set's
 // parts, fetched one by one in the background and kept on disk. One request at a time
@@ -31,14 +31,13 @@ interface Saved {
   v: number
   items: Record<string, MarketStat>
   sets: Record<string, { at: number; parts: SetPart[] }>
+  // sets and set parts only: daily median sale price by 'YYYY-MM-DD', for Analytics to value a
+  // trade's parts on its own day. warframe.market gives 90 days; older days are kept as they age.
+  // shortcut: never pruned (~1,000 items, a few MB a year); trim old days if the file grows too big
+  history?: Record<string, Record<string, number>>
 }
 let data: Saved | null = null
 let running = false
-let whenDone: (() => void) | null = null
-// called after each finished scan (the live check of the best deals runs then)
-export const onScanDone = (cb: () => void): void => {
-  whenDone = cb
-}
 // items opened in Buy / Sell jump the queue (refreshed when older than an hour)
 const URGENT_AGE = 3_600_000
 const urgent: string[] = []
@@ -87,6 +86,12 @@ export function getMarketStats(): {
   const sets = Object.fromEntries(Object.entries(d.sets).map(([k, v]) => [k, v.parts]))
   return { items: d.items, sets, scanning: running, done, total }
 }
+// separate from getMarketStats, which Market activity reloads on every scan progress
+export const getMarketHistory = (): Record<string, Record<string, number>> => load().history ?? {}
+
+// every set and the parts in it
+const setItems = (d: Saved): Set<string> =>
+  new Set(Object.entries(d.sets).flatMap(([s, v]) => [s, ...v.parts.map((p) => p.slug)]))
 
 export function prioritizeMarketItem(slug: string): void {
   if (!urgent.includes(slug)) urgent.push(slug)
@@ -105,8 +110,11 @@ export async function startMarketScan(): Promise<void> {
       const st = d.items[s]
       return !st ? 1 : st.vol90 >= DEAD_VOL ? 0 : 2
     }
+    const inSets = setItems(d)
+    const history = (d.history ??= {})
+    // set items saved before price history was kept are fetched again once
     const slugs = Object.keys(meta)
-      .filter((s) => stale(d.items[s], now))
+      .filter((s) => stale(d.items[s], now) || (inSets.has(s) && !history[s]))
       .sort((a, b) => rank(a) - rank(b) || (d.items[a]?.at ?? 0) - (d.items[b]?.at ?? 0))
     const sets = Object.keys(meta).filter(
       (s) => meta[s].tags.includes('set') && !(d.sets[s] && now - d.sets[s].at < SET_AGE)
@@ -119,7 +127,10 @@ export async function startMarketScan(): Promise<void> {
         const r = await wfmFetch(`${V1}/items/${s}/statistics`)
         if (r.ok) {
           const j = (await r.json()) as { payload?: StatsPayload }
-          if (j.payload) d.items[s] = summarize(j.payload, Date.now())
+          if (j.payload) {
+            d.items[s] = summarize(j.payload, Date.now())
+            if (inSets.has(s)) history[s] = { ...history[s], ...dailyMedians(j.payload) }
+          }
         }
       } catch {
         // skipped; the next scan tries again
@@ -138,7 +149,8 @@ export async function startMarketScan(): Promise<void> {
       if (done % 100 === 0) save()
       await drainUrgent()
     }
-    const fresh = (s: string): boolean => !stale(d.items[s], Date.now())
+    const fresh = (s: string): boolean =>
+      !stale(d.items[s], Date.now()) && !(inSets.has(s) && !history[s])
     const stat = async (s: string): Promise<void> => {
       if (fresh(s)) return
       await fetchStat(s)
@@ -170,6 +182,5 @@ export async function startMarketScan(): Promise<void> {
   } finally {
     running = false
     emit()
-    whenDone?.()
   }
 }

@@ -1,4 +1,6 @@
+import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
+import { buildLookup, slugForName } from '../itemLookup'
 import NcCard from './NcCard'
 import { countTop, monthTicks, niceDate, niceTop } from '../statsChart'
 import { useEffect, useMemo, useState } from 'react'
@@ -200,16 +202,18 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
   useEffect(() => {
     window.api.getTrades().then(setTrades)
   }, [])
+  const lookup = useMemo(() => buildLookup(meta), [meta])
+  const iconByName = useMemo(
+    () =>
+      (name: string): string | undefined =>
+        meta[slugForName(lookup, name) ?? '']?.icon,
+    [meta, lookup]
+  )
   const iconOf = useMemo(() => {
     const byId = new Map(Object.values(meta).map((e) => [e.id, e.icon]))
-    const byName = new Map(Object.values(meta).map((e) => [e.name.toLowerCase(), e.icon]))
     return (t: Trade): string | undefined =>
-      byId.get(t.itemId) ?? (t.name ? byName.get(t.name.toLowerCase()) : undefined)
-  }, [meta])
-  const iconByName = useMemo(() => {
-    const byName = new Map(Object.values(meta).map((e) => [e.name.toLowerCase(), e.icon]))
-    return (name: string): string | undefined => byName.get(name.toLowerCase())
-  }, [meta])
+      byId.get(t.itemId) ?? (t.name ? iconByName(t.name) : undefined)
+  }, [meta, iconByName])
   const nameOf = useMemo(() => {
     const byId = new Map(Object.values(meta).map((e) => [e.id, e.name]))
     return (t: Trade): string => t.name ?? byId.get(t.itemId) ?? 'Unknown item'
@@ -562,22 +566,7 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
                   ))}
                 </div>
                 <div className="mb-3 flex gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-                    <Icon name="search" className="text-slate-300" />
-                    <input
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder="Search"
-                      className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-slate-400"
-                    />
-                    <button
-                      onClick={() => setQuery('')}
-                      title="Clear search"
-                      className="text-slate-400 hover:text-white"
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  </div>
+                  <SearchBox value={query} onChange={setQuery} />
                   <div className="flex items-center gap-2 rounded-xl border border-slate-600 bg-slate-900/60 px-3 text-sm">
                     <button
                       onClick={() => setOldestFirst((o) => !o)}

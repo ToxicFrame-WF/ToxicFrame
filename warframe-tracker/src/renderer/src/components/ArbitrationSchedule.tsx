@@ -1,4 +1,5 @@
-import Dropdown from './Dropdown'
+import { SearchBox } from './SearchBox'
+import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import NcCard from './NcCard'
 import { clock } from '../clock'
 import { useEffect, useMemo, useState } from 'react'
@@ -257,104 +258,69 @@ export default function ArbitrationSchedule(): React.JSX.Element {
           {/* forecast */}
           <h2 className="mb-3 mt-6 text-lg font-bold">Next seven days</h2>
           <div className="mb-3 flex items-center gap-2">
-            <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-              <span className="text-slate-400">⌕</span>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search nodes, planets, or mission types"
-                className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-slate-400"
-              />
-              {query && (
-                <button
-                  onClick={() => setQuery('')}
-                  title="Clear search"
-                  className="text-slate-400 hover:text-slate-200"
-                >
-                  <Icon name="trash" />
-                </button>
-              )}
-            </div>
-            <button
+            <SearchBox
+              value={query}
+              onChange={setQuery}
+              placeholder="Search nodes, planets, or mission types"
+            />
+            <FiltersButton
+              open={showFilters}
+              active={filtersActive}
+              count={[enemy, missionType, tier, favOnly].filter(Boolean).length}
               onClick={() => setShowFilters((s) => !s)}
-              className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${
-                showFilters || filtersActive
-                  ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
-                  : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'
-              }`}
-            >
-              ▼ Filters
-            </button>
+            />
           </div>
 
           {showFilters && (
-            <div className="mb-3">
-              <NcCard title="Filters">
-                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-900/50 px-3 py-2 text-sm text-slate-300">
-                  <label className="flex items-center gap-2">
-                    Faction
-                    <Dropdown
-                      size="sm"
-                      value={enemy}
-                      onChange={setEnemy}
-                      options={[
-                        { value: '', label: 'Any' },
-                        ...enemies.map((e) => ({ value: e, label: e }))
-                      ]}
-                    />
-                  </label>
-                  <label className="flex items-center gap-2">
-                    Mission
-                    <Dropdown
-                      size="sm"
-                      value={missionType}
-                      onChange={setMissionType}
-                      options={[
-                        { value: '', label: 'Any' },
-                        ...types.map((t) => ({ value: t, label: t }))
-                      ]}
-                    />
-                  </label>
-                  <label className="flex items-center gap-2">
-                    Grade
-                    <Dropdown
-                      size="sm"
-                      value={tier}
-                      onChange={setTier}
-                      options={[
-                        { value: '', label: 'Any' },
-                        ...['S', 'A', 'B', 'C', 'D', 'F'].map((t) => ({
-                          value: t,
-                          label: `${t} Tier`
-                        })),
-                        { value: 'none', label: 'Unrated' }
-                      ]}
-                    />
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={favOnly}
-                      onChange={(e) => setFavOnly(e.target.checked)}
-                    />
-                    Favorites only
-                  </label>
-                  {filtersActive && (
-                    <button
-                      onClick={() => {
-                        setEnemy('')
-                        setMissionType('')
-                        setTier('')
-                        setFavOnly(false)
-                      }}
-                      className="text-violet-300 hover:text-violet-200"
-                    >
-                      Clear filters
-                    </button>
-                  )}
-                </div>
-              </NcCard>
-            </div>
+            <FilterBar
+              active={filtersActive}
+              onClear={() => {
+                setEnemy('')
+                setMissionType('')
+                setTier('')
+                setFavOnly(false)
+              }}
+            >
+              <FilterField
+                label="Faction"
+                dropdown
+                value={enemy}
+                onChange={setEnemy}
+                options={[
+                  { value: '', label: 'Any' },
+                  ...enemies.map((e) => ({ value: e, label: e }))
+                ]}
+              />
+              <FilterField
+                label="Mission"
+                dropdown
+                value={missionType}
+                onChange={setMissionType}
+                options={[
+                  { value: '', label: 'Any' },
+                  ...types.map((t) => ({ value: t, label: t }))
+                ]}
+              />
+              <FilterField
+                label="Grade"
+                value={tier}
+                onChange={setTier}
+                options={[
+                  { value: '', label: 'Any' },
+                  ...['S', 'A', 'B', 'C', 'D', 'F'].map((t) => ({ value: t, label: t })),
+                  { value: 'none', label: 'Unrated' }
+                ]}
+              />
+              <FilterField
+                label="Favorites only"
+                value={favOnly ? 'yes' : ''}
+                onChange={(v) => setFavOnly(v === 'yes')}
+                options={[
+                  { value: '', label: 'Any' },
+                  { value: 'yes', label: 'Yes' }
+                ]}
+              />
+            </FilterBar>
           )}
 
           {/* day tabs */}

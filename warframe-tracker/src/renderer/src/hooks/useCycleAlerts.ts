@@ -1,27 +1,23 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { useWorldState } from './useWorldState'
 import { CYCLES, shouldNotify } from '../cycleAlerts'
 import { getSettings } from '../settings'
 
 // Notifies a few minutes before a picked world-cycle state starts (once per start time).
 export function useCycleAlerts(): void {
+  const ws = useWorldState() // the shared poll: no fetch loop of its own
+  const wsRef = useRef(ws)
+  useEffect(() => {
+    wsRef.current = ws
+  }, [ws])
   useEffect(() => {
     const fired = new Set<string>()
     const bootAt = Date.now()
-    let ws: WorldState | null = null
-    let loadedAt = 0
 
-    const tick = async (): Promise<void> => {
+    const tick = (): void => {
       const { minutes, picks } = getSettings().cycleAlerts
-      if (picks.length === 0) return
-      if (Date.now() - loadedAt > 60_000) {
-        try {
-          ws = await window.api.getWorldState()
-          loadedAt = Date.now()
-        } catch {
-          return
-        }
-      }
-      if (!ws) return
+      const ws = wsRef.current
+      if (picks.length === 0 || !ws) return
       const now = Date.now()
       for (const c of CYCLES) {
         const cur = ws[c.key]
@@ -43,8 +39,8 @@ export function useCycleAlerts(): void {
       }
     }
 
-    void tick()
-    const t = setInterval(() => void tick(), 15_000)
+    tick()
+    const t = setInterval(tick, 15_000)
     return () => clearInterval(t)
   }, [])
 }

@@ -3,7 +3,7 @@
 // the best items left to rank up. All item-specific numbers live here so the renderer stays data-only.
 
 import { cdnImage, imageFor } from './browseIcons'
-import Items from '@wfcd/items'
+import { wfcdItems } from './wfcdItems'
 
 // productCategory (the inventory section an item is stored under) -> mastery group.
 const FRAME_CATS = ['Suits', 'SpaceSuits', 'MechSuits']
@@ -59,7 +59,7 @@ function groupOf(pc: string): MasteryGroup {
 export function getMasteryCatalog(): MasteryCatalog {
   if (cache) return cache
 
-  const all = new Items({}) as unknown as RawMasterable[]
+  const all = wfcdItems() as unknown as RawMasterable[]
   const items: MasteryItem[] = []
   const totals = { frame: 0, weapon: 0, companion: 0 }
 
@@ -87,7 +87,7 @@ export function getMasteryCatalog(): MasteryCatalog {
 
   // Star chart node totals from the node list (nodeType 0 = regular mission node).
   // Steel Path reuses the same nodes. Junctions and some event nodes are not counted here.
-  const nodes = new Items({ category: ['Node'] }) as unknown as { nodeType?: number }[]
+  const nodes = wfcdItems(['Node']) as unknown as { nodeType?: number }[]
   const normal = nodes.filter((n) => n.nodeType === 0).length
 
   cache = { items, totals, nodes: { normal, steelPath: normal } }

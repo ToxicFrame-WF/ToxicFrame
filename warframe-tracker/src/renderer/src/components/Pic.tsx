@@ -11,13 +11,13 @@ export default function Pic({
   onFail
 }: {
   src?: string
-  fallback?: string
+  fallback?: string | (string | undefined)[]
   size: number
   round?: boolean
   letter?: string
   onFail?: () => void
 }): React.JSX.Element | null {
-  const candidates = [src, fallback].filter((u): u is string => Boolean(u))
+  const candidates = [src, ...[fallback].flat()].filter((u): u is string => Boolean(u))
   const key = candidates.join('|')
   // how many of the candidates have failed to load (reset automatically when they change)
   const [fails, setFails] = useState({ key, n: 0 })

@@ -1,18 +1,13 @@
 // Star-chart mastery data from DE's public export (ExportRegions), used to score the player's
-// completed nodes toward mastery rank. Fetched once and cached ~30 days, like planetIcons.
+// completed nodes toward mastery rank. Read from the shared export file.
 //
 // Each regular node (nodeType 0) grants its masteryExp on first completion, and the same again on
 // Steel Path. Junctions (nodeType 7) grant a flat amount each (their masteryExp is 0 in the export,
 // so we use the community-known 1000), on normal and again on Steel Path.
 
-import { app, net } from 'electron'
-import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { derived, readExport } from './browseExports'
 
-const URL = 'https://browse.wf/warframe-public-export-plus/ExportRegions.json'
 const JUNCTION_XP = 1000
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
-const file = (): string => join(app.getPath('userData'), 'starchart.json')
 
 export interface StarchartData {
   // node id (matches a Missions "Tag") -> its mastery value and whether it is a junction
@@ -45,33 +40,15 @@ function build(raw: Record<string, { nodeType?: number; masteryExp?: number }>):
 
 export async function getStarchartData(): Promise<StarchartData | null> {
   if (cache) return cache
-
-  let stale: StarchartData | null = null // too old, but better than nothing when offline
   try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8')) as { at: number; data: StarchartData }
-    if (saved.data?.normalCount > 0) {
-      if (Date.now() - saved.at < MAX_AGE_MS) return (cache = saved.data)
-      stale = saved.data
-    }
+    const data = await derived(
+      'starchart-2.json',
+      ['ExportRegions'],
+      async () => build(await readExport('ExportRegions')),
+      (d) => d.normalCount > 0
+    )
+    return data.normalCount > 0 ? (cache = data) : null
   } catch {
-    // nothing saved yet
-  }
-
-  try {
-    const res = await net.fetch(URL, { headers: { 'User-Agent': 'ToxicFrame/0.1' } })
-    if (!res.ok) return stale
-    const raw = (await res.json()) as Record<string, { nodeType?: number; masteryExp?: number }>
-    const data = build(raw)
-    if (data.normalCount > 0) {
-      cache = data
-      try {
-        writeFileSync(file(), JSON.stringify({ at: Date.now(), data }))
-      } catch {
-        // not critical
-      }
-    }
-    return cache ?? stale
-  } catch {
-    return stale // offline: the old copy, or null so the page falls back to node counts
+    return null // offline with nothing saved: the page falls back to node counts
   }
 }

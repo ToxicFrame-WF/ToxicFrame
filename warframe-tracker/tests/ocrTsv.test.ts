@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { tsvLines } from '../src/main/ocrTsv.ts'
 
 test('tesseract tsv words are grouped into lines', () => {
-  const h = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext'
+  const h =
+    'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext'
   const tsv = [
     h,
     '1\t1\t0\t0\t0\t0\t0\t0\t100\t50\t-1\t',

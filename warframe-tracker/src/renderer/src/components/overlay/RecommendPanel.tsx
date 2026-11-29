@@ -3,11 +3,14 @@ import * as cache from '../../apiCache'
 import { partCounter, relicCounts, useInventory } from '../../hooks/useInventory'
 import { requestPrices, seedFromCache, usePriceStore } from '../../hooks/priceStore'
 import { useItemMeta } from '../../hooks/useItemMeta'
+import { useMastery } from '../../hooks/useMastery'
 import {
-  DEFAULT_OVERLAY_FILTERS,
-  OVERLAY_FILTERS_KEY,
-  recommend,
-  type OverlayFilters
+  DEFAULT_PLAN_FILTERS,
+  ducatOf,
+  expectedBest,
+  planRelics,
+  platOf,
+  type PlanFilters
 } from '../../relicValue'
 import PlatIcon from '../PlatIcon'
 import DucatIcon from '../DucatIcon'
@@ -25,14 +28,19 @@ const STATE_COLOR: Record<string, string> = {
 const ROW_H = 72 // px, one relic card
 const GAP = 8
 
-// usePersisted keeps values under "ui.<key>"; read them again on every storage event
-const readFilters = (): OverlayFilters => {
-  try {
-    const saved = localStorage.getItem(`ui.${OVERLAY_FILTERS_KEY}`)
-    return { ...DEFAULT_OVERLAY_FILTERS, ...(saved ? JSON.parse(saved) : {}) }
-  } catch {
-    return DEFAULT_OVERLAY_FILTERS
-  }
+// The planner's filters, read again on every storage event (usePersisted keeps "ui.<key>")
+const readFilters = (): PlanFilters => {
+  const out: Record<string, unknown> = { ...DEFAULT_PLAN_FILTERS }
+  for (const [k, d] of Object.entries(DEFAULT_PLAN_FILTERS))
+    try {
+      const saved = localStorage.getItem(`ui.RelicList.${k}`)
+      if (saved == null) continue
+      const v: unknown = JSON.parse(saved)
+      if (d === null || (v !== null && typeof v === typeof d)) out[k] = v
+    } catch {
+      // keep the default
+    }
+  return out as unknown as PlanFilters
 }
 
 const VOID_TRACES = '/Lotus/Types/Items/MiscItems/VoidTearDrop'
@@ -51,7 +59,15 @@ export default function RecommendPanel({
     {}
   )
   const inventory = useInventory()
-  const { recommendSize, recommendOpacity, recommendRows: rows } = useSettings()
+  const mastery = useMastery()
+  const {
+    recommendSize,
+    recommendOpacity,
+    recommendRows: rows,
+    relicOwned,
+    relicFavorites,
+    cardRefinement
+  } = useSettings()
   const meta = useItemMeta()
   const { get, version } = usePriceStore()
 
@@ -64,38 +80,66 @@ export default function RecommendPanel({
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  // owned relics only; prices for their rewards
-  const owned = useMemo(
-    () =>
-      relics.filter((r) => Object.values(relicCounts(inventory, r.id) ?? {}).some((n) => n > 0)),
-    [relics, inventory]
-  )
-  // the panel stays loaded while hidden: refresh prices older than 10 minutes each time it opens
-  useEffect(() => {
-    if (!visible) return
-    requestPrices(
-      owned.flatMap((r) => r.rewards.map((rw) => rw.slug).filter((s): s is string => !!s))
-    )
-  }, [owned, visible])
-
   const top = useMemo(() => {
+    const needed = new Set(
+      mastery.rows.filter((m) => !m.owned && !m.mastered).map((m) => m.item.name.toLowerCase())
+    )
     const held = partCounter(inventory.data?.raw ?? {})
     const heldBySlug = new Map<string, number>()
     for (const [u, m] of Object.entries(invMeta))
       if (m.kind === 'part' && m.slug)
         heldBySlug.set(m.slug, (heldBySlug.get(m.slug) ?? 0) + held(u))
-    return recommend(
-      owned,
-      (id) => relicCounts(inventory, id),
-      era ? { ...filters, tier: era } : filters,
+    // you can only open relics you own; the picker's era overrides the saved tier
+    const f = { ...filters, ownership: 'owned' as const, ...(era && { tier: era }) }
+    return planRelics(relics, f, {
+      counts: (id) => relicCounts(inventory, id),
+      manual: (id) => relicOwned[id] ?? 0,
+      favorites: relicFavorites,
+      needed,
+      heldBySlug,
       get,
       meta,
-      heldBySlug,
-      40 // the list scrolls (the interact hotkey scrolls it)
-    )
+      cardRefinement
+    }).map((p) => {
+      // show the refinement it is valued at: the best of them for the sort's currency, or for
+      // "Best upgrade" the one the upgrade starts from
+      const ducats = f.sort === 'ducat' || f.sort === 'bestDucat'
+      const val = (s: string): number =>
+        expectedBest(p.relic, s, ducats ? ducatOf(meta) : (rw) => platOf(get, rw.slug), f.players)
+      const state = p.from ?? p.states.reduce((a, b) => (val(b) > val(a) ? b : a))
+      const up = f.sort === 'bestPlat' || f.sort === 'bestDucat'
+      return {
+        ...p,
+        state,
+        count: relicCounts(inventory, p.relic.id)?.[state] ?? 0,
+        plat: expectedBest(p.relic, state, (rw) => platOf(get, rw.slug), f.players),
+        ducats: expectedBest(p.relic, state, ducatOf(meta), f.players),
+        gain: up ? p.score : 0
+      }
+    })
     // version: re-rank as prices arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owned, inventory, invMeta, filters, meta, version, era])
+  }, [
+    relics,
+    inventory,
+    invMeta,
+    filters,
+    meta,
+    version,
+    era,
+    mastery.rows,
+    relicOwned,
+    relicFavorites,
+    cardRefinement
+  ])
+
+  // the panel stays loaded while hidden: refresh prices older than 10 minutes each time it opens
+  useEffect(() => {
+    if (!visible) return
+    requestPrices(
+      top.flatMap((t) => t.relic.rewards.map((rw) => rw.slug).filter((s): s is string => !!s))
+    )
+  }, [top.length, filters, era, visible]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const misc = inventory.data?.raw?.MiscItems
   const traces = Array.isArray(misc)
@@ -143,7 +187,7 @@ export default function RecommendPanel({
             >
               {top.map((t, n) => (
                 <div
-                  key={`${t.relic.id}|${t.state}`}
+                  key={t.relic.id}
                   style={{ height: ROW_H }}
                   className={`border-l-2 bg-white/5 px-2 py-1.5 ${n === 0 ? 'border-[#3fa9b0]' : 'border-[#5ef6ff25]'}`}
                 >
@@ -151,7 +195,11 @@ export default function RecommendPanel({
                     {t.relic.tier} {t.relic.name}
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    <span style={{ color: STATE_COLOR[t.state] }}>{t.state}</span> · ×{t.count}
+                    <span style={{ color: STATE_COLOR[t.state] }}>{t.state}</span>
+                    {t.count > 0 && ` · ×${t.count}`}
+                    {t.gain > 0 && (
+                      <span className="text-emerald-300"> · +{t.gain.toFixed(1)} if Radiant</span>
+                    )}
                   </div>
                   <div className="mt-1 flex items-center gap-3 text-sm font-semibold tabular-nums">
                     <span className="inline-flex items-center gap-1">

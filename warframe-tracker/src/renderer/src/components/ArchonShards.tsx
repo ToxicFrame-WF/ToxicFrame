@@ -1,3 +1,4 @@
+import { SearchBox } from './SearchBox'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
 import { useInventory } from '../hooks/useInventory'
@@ -5,6 +6,7 @@ import { usePersisted } from '../hooks/usePersisted'
 import { useSettings } from '../settings'
 import Pic from './Pic'
 import NcCard from './NcCard'
+import { FilterBar, FilterChips, FilterField, FiltersButton } from './FilterBar'
 import WarframeDetail from './WarframeDetail'
 import {
   effectFor,
@@ -299,6 +301,8 @@ function WarframeTab({
     return sort === 'name'
       ? filtered.sort((a, b) => a.name.localeCompare(b.name))
       : filtered.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    // byColor is rebuilt from shards on every render, so shards is the real dependency
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frames, slot, query, installed, shards, owned, sort, filters, masteryFavorites])
 
   return (
@@ -322,15 +326,11 @@ function WarframeTab({
             </button>
           ))}
         </div>
-        <div className="flex flex-1 items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-          <span className="text-slate-400">⌕</span>
-          <input
-            className="w-full bg-transparent outline-none placeholder:text-slate-400"
-            placeholder="Search Warframes, colors, or effects…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
+        <SearchBox
+          value={query}
+          onChange={setQuery}
+          placeholder="Search Warframes, colors, or effects…"
+        />
         <div className="relative">
           <button
             onClick={() => setSortOpen(!sortOpen)}
@@ -362,15 +362,12 @@ function WarframeTab({
             </>
           )}
         </div>
-        <button
+        <FiltersButton
+          open={showFilters}
+          active={nActive > 0}
+          count={nActive}
           onClick={() => setShowFilters(!showFilters)}
-          className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${showFilters ? 'border-violet-400/60 bg-violet-500/20 text-violet-100' : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'}`}
-        >
-          ⧩ Filters
-          {nActive > 0 && (
-            <span className="rounded bg-violet-600 px-1.5 text-xs text-white">{nActive}</span>
-          )}
-        </button>
+        />
       </div>
 
       {(filters.colors.length > 0 || filters.quality.length > 0 || filters.favOnly) && (
@@ -406,70 +403,39 @@ function WarframeTab({
       )}
 
       {showFilters && (
-        <div className="mb-3">
-          <NcCard title={'Find equipped shards'}>
-            <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-4 text-sm">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="nc-name font-semibold">Find equipped shards</div>
-                <button
-                  onClick={() => setShowFilters(false)}
-                  className="rounded-lg border border-violet-400/60 bg-violet-500/15 px-3 py-1.5 font-semibold hover:bg-violet-500/25"
-                >
-                  × Close filters
-                </button>
-              </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <FilterGroup title="Installation">
-                  {(
-                    [
-                      ['with', 'With shards'],
-                      ['empty', 'Empty slots'],
-                      ['full', 'Fully slotted']
-                    ] as const
-                  ).map(([k, label]) => (
-                    <Opt key={k} on={slot === k} onClick={() => setSlot(slot === k ? 'all' : k)}>
-                      {label}
-                    </Opt>
-                  ))}
-                </FilterGroup>
-                <FilterGroup title="Shard color">
-                  {shards.map((sh) => (
-                    <Opt
-                      key={sh.color}
-                      on={filters.colors.includes(sh.color)}
-                      onClick={() =>
-                        setFilters({ ...filters, colors: toggle(filters.colors, sh.color) })
-                      }
-                    >
-                      {sh.color}
-                    </Opt>
-                  ))}
-                </FilterGroup>
-                <FilterGroup title="Shard quality">
-                  {QUALITIES.map(([k, label]) => (
-                    <Opt
-                      key={k}
-                      on={filters.quality.includes(k)}
-                      onClick={() =>
-                        setFilters({ ...filters, quality: toggle(filters.quality, k) })
-                      }
-                    >
-                      {label}
-                    </Opt>
-                  ))}
-                </FilterGroup>
-                <FilterGroup title="★ Favorites">
-                  <Opt
-                    on={filters.favOnly}
-                    onClick={() => setFilters({ ...filters, favOnly: !filters.favOnly })}
-                  >
-                    Favorite Warframes
-                  </Opt>
-                </FilterGroup>
-              </div>
-            </div>
-          </NcCard>
-        </div>
+        <FilterBar active={nActive > 0} onClear={() => setFilters(NO_FILTERS)}>
+          <FilterField
+            label="Installation"
+            value={slot === 'all' ? '' : slot}
+            onChange={(v) => setSlot(v === '' ? 'all' : (v as Slot))}
+            options={[
+              { value: '', label: 'Any' },
+              { value: 'with', label: 'With shards' },
+              { value: 'empty', label: 'Empty slots' },
+              { value: 'full', label: 'Fully slotted' }
+            ]}
+          />
+          <FilterChips
+            label="Shard color"
+            options={shards.map((sh) => ({ value: sh.color, label: sh.color }))}
+            selected={filters.colors}
+            onToggle={(c) => setFilters({ ...filters, colors: toggle(filters.colors, c) })}
+          />
+          <FilterChips
+            label="Shard quality"
+            options={QUALITIES.map(([value, label]) => ({ value, label }))}
+            selected={filters.quality}
+            onToggle={(q) =>
+              setFilters({ ...filters, quality: toggle(filters.quality, q as Quality) })
+            }
+          />
+          <FilterChips
+            label="★ Favorites"
+            options={[{ value: 'fav', label: 'Favorite Warframes' }]}
+            selected={filters.favOnly ? ['fav'] : []}
+            onToggle={() => setFilters({ ...filters, favOnly: !filters.favOnly })}
+          />
+        </FilterBar>
       )}
 
       {list.length === 0 ? (
@@ -666,40 +632,6 @@ function ShardModal({
         </div>
       )}
     </div>
-  )
-}
-
-function FilterGroup({
-  title,
-  children
-}: {
-  title: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <div>
-      <div className="mb-1.5 text-slate-300">{title}</div>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </div>
-  )
-}
-
-function Opt({
-  on,
-  onClick,
-  children
-}: {
-  on: boolean
-  onClick: () => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded-md border px-2.5 py-1 ${on ? 'border-violet-400/70 bg-violet-500/20 font-semibold text-white' : 'border-slate-600 text-slate-300 hover:bg-slate-700/50'}`}
-    >
-      {children}
-    </button>
   )
 }
 

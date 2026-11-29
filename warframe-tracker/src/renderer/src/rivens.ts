@@ -204,7 +204,8 @@ export function formatStat(tag: string, v: number): string {
   const sign = v < 0 ? '-' : '+'
   const a = Math.abs(v)
   if (/FactionDamage/.test(tag)) return `x${(1 + v).toFixed(2)}`
-  if (tag === 'WeaponPunctureDepthMod') return `${sign}${a.toFixed(1)}`
+  if (tag === 'WeaponPunctureDepthMod' || tag === 'WeaponMeleeRangeIncMod')
+    return `${sign}${a.toFixed(1)}`
   if (tag === 'ComboDurationMod') return `${sign}${a.toFixed(1)}s`
   if (tag === 'WeaponMeleeComboInitialBonusMod') return `${sign}${Math.round(a)}`
   return `${sign}${(a * 100).toFixed(1)}%`

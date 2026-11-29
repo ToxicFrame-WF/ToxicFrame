@@ -117,7 +117,7 @@ export function WeaponRivens({ name }: { name: string }): React.JSX.Element | nu
   useEffect(() => {
     let live = true
     ;(async () => {
-      const all = Object.entries((await window.api.getRivenCatalog()).weapons)
+      const all = Object.entries((await cache.rivenCatalog()).weapons)
       const m = await cache.masteryCatalog()
       const v = variantMap(
         m.items.filter((i) => i.group === 'weapon').map((i) => i.name),

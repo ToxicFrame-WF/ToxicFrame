@@ -1,7 +1,7 @@
-import NcCard from './NcCard'
+import { SearchBox } from './SearchBox'
+import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import * as cache from '../apiCache'
 import { useEffect, useMemo, useState } from 'react'
-import Icon from './Icon'
 import { useInventoryItems, type InvRow } from '../hooks/useInventoryItems'
 import { buildSets } from '../hooks/buildSets'
 import { usePersisted } from '../hooks/usePersisted'
@@ -212,10 +212,26 @@ export default function InventoryPage(): React.JSX.Element {
   }
   const nActive =
     Object.values(filters).filter((v) => v !== undefined).length + (view !== 'owned' ? 1 : 0)
-  const pick = <K extends keyof InvFilters>(k: K, v: InvFilters[K]): void => {
-    setFilters((f) => ({ ...f, [k]: f[k] === v ? undefined : v }))
-    setShown(PAGE)
-  }
+  // one Any/<options> dropdown per filter group; numeric groups map via String()/Number()
+  const ff = <K extends keyof InvFilters>(
+    k: K,
+    label: string,
+    opts: [InvFilters[K], string][]
+  ): React.JSX.Element => (
+    <FilterField
+      label={label}
+      value={filters[k] === undefined ? '' : String(filters[k])}
+      onChange={(v) => {
+        const n = opts.find(([o]) => String(o) === v)?.[0]
+        setFilters((f) => ({ ...f, [k]: n }))
+        setShown(PAGE)
+      }}
+      options={[
+        { value: '', label: 'Any' },
+        ...opts.map(([o, l]) => ({ value: String(o), label: l }))
+      ]}
+    />
+  )
 
   useEffect(() => {
     seedFromCache()
@@ -444,32 +460,15 @@ export default function InventoryPage(): React.JSX.Element {
           ))}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm">
-            <span className="text-slate-400">⌕</span>
-            <input
-              className="w-36 bg-transparent outline-none placeholder:text-slate-400"
-              placeholder="Search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+          <SearchBox value={query} onChange={setQuery} className="w-56" />
+          {tab !== 'misc' && (
+            <FiltersButton
+              open={showFilters}
+              active={nActive > 0}
+              count={nActive}
+              onClick={() => setShowFilters((o) => !o)}
             />
-            <button onClick={() => setQuery('')} className="text-slate-400 hover:text-slate-200">
-              <Icon name="trash" />
-            </button>
-          </div>
-          <button
-            hidden={tab === 'misc'}
-            onClick={() => setShowFilters((o) => !o)}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${
-              showFilters || nActive
-                ? 'border-violet-400/60 bg-violet-500/20 text-violet-100'
-                : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'
-            }`}
-          >
-            ⧩ Filters
-            {nActive > 0 && (
-              <span className="rounded bg-violet-600 px-1.5 text-xs text-white">{nActive}</span>
-            )}
-          </button>
+          )}
           <div className="relative flex items-center rounded-lg border border-slate-600 bg-slate-900/60 text-sm font-semibold">
             <button
               onClick={() => setReverse((r) => !r)}
@@ -619,237 +618,98 @@ export default function InventoryPage(): React.JSX.Element {
       </div>
 
       {showFilters && tab !== 'misc' && (
-        <div className="mb-3">
-          <NcCard title={`Filter ${TABS.find((t) => t.key === tab)?.label.toLowerCase()}`}>
-            <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-4 text-sm">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="nc-name font-semibold">
-                  Filter {TABS.find((t) => t.key === tab)?.label.toLowerCase()}
-                </div>
-                <div className="flex gap-2">
-                  {nActive > 0 && (
-                    <button
-                      onClick={() => {
-                        setFilters({})
-                        setView('owned')
-                      }}
-                      className="px-2 text-slate-300 hover:text-white"
-                    >
-                      Clear filters
-                    </button>
-                  )}
-                  <button
-                    onClick={() => setShowFilters(false)}
-                    className="rounded-lg border border-violet-400/60 bg-violet-500/15 px-3 py-1.5 font-semibold hover:bg-violet-500/25"
-                  >
-                    × Close filters
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
-                {tab === 'mods' || tab === 'arcanes' ? (
-                  <>
-                    {tab === 'mods' && (
-                      <FGroup icon="IconCrafted(xWhite).png" title="Ownership">
-                        <label className="flex cursor-pointer items-center gap-2 py-1 text-slate-200">
-                          <input
-                            type="checkbox"
-                            checked={!filters.allMods}
-                            onChange={() => {
-                              setFilters((f) => ({ ...f, allMods: f.allMods ? undefined : true }))
-                              setShown(PAGE)
-                            }}
-                          />
-                          Only owned
-                        </label>
-                      </FGroup>
-                    )}
-                    <FGroup icon="IconModDuplicates(xWhite).png" title="Copies owned">
-                      <FOpt on={filters.copies === 'many'} onClick={() => pick('copies', 'many')}>
-                        More than one
-                      </FOpt>
-                      <FOpt on={filters.copies === 'one'} onClick={() => pick('copies', 'one')}>
-                        At most one
-                      </FOpt>
-                    </FGroup>
-                    <FGroup icon="IconTradeRequestSentIcon(xWhite).png" title="Market order">
-                      <FOpt on={filters.order === 'listed'} onClick={() => pick('order', 'listed')}>
-                        Listed
-                      </FOpt>
-                      <FOpt
-                        on={filters.order === 'unlisted'}
-                        onClick={() => pick('order', 'unlisted')}
-                      >
-                        Not listed
-                      </FOpt>
-                    </FGroup>
-                    <FGroup glyph="★" title="Favorites">
-                      <FOpt on={filters.fav === 'only'} onClick={() => pick('fav', 'only')}>
-                        Favorites only
-                      </FOpt>
-                      <FOpt on={filters.fav === 'exclude'} onClick={() => pick('fav', 'exclude')}>
-                        Exclude favorites
-                      </FOpt>
-                    </FGroup>
-                    <FGroup plat title="Minimum sell price">
-                      {([5, 10, 15] as const).map((v) => (
-                        <FOpt
-                          key={v}
-                          on={filters.minPrice === v}
-                          onClick={() => pick('minPrice', v)}
-                        >
-                          <span className="flex items-center gap-1">
-                            &gt;{v} <PlatIcon size={12} />
-                          </span>
-                        </FOpt>
-                      ))}
-                    </FGroup>
-                    {tab === 'mods' && (
-                      <FGroup title="Equipped">
-                        <FOpt
-                          on={filters.equipped === 'yes'}
-                          onClick={() => pick('equipped', 'yes')}
-                        >
-                          Equipped
-                        </FOpt>
-                        <FOpt on={filters.equipped === 'no'} onClick={() => pick('equipped', 'no')}>
-                          Not equipped
-                        </FOpt>
-                      </FGroup>
-                    )}
-                    <FGroup title="Rank">
-                      <FOpt on={filters.rank === 'ranked'} onClick={() => pick('rank', 'ranked')}>
-                        Ranked up
-                      </FOpt>
-                      <FOpt
-                        on={filters.rank === 'unranked'}
-                        onClick={() => pick('rank', 'unranked')}
-                      >
-                        Unranked
-                      </FOpt>
-                    </FGroup>
-                  </>
-                ) : (
-                  <>
-                    {tab !== 'sets' && (
-                      <FGroup icon="IconTradeRequestSentIcon(xWhite).png" title="Selling">
-                        <FOpt
-                          on={view === 'safe'}
-                          onClick={() => setView(view === 'safe' ? 'owned' : 'safe')}
-                        >
-                          Safe to list
-                        </FOpt>
-                        <FOpt
-                          on={view === 'over'}
-                          onClick={() => setView(view === 'over' ? 'owned' : 'over')}
-                        >
-                          Overlisted
-                        </FOpt>
-                      </FGroup>
-                    )}
-                    <FGroup icon="IconCrafted(xWhite).png" title="Resulting item">
-                      <FOpt on={filters.result === 'have'} onClick={() => pick('result', 'have')}>
-                        Owned / mastered
-                      </FOpt>
-                      <FOpt
-                        on={filters.result === 'missing'}
-                        onClick={() => pick('result', 'missing')}
-                      >
-                        Not owned or mastered
-                      </FOpt>
-                    </FGroup>
-                    <FGroup icon="IconModDuplicates(xWhite).png" title="Copies owned">
-                      <FOpt on={filters.copies === 'many'} onClick={() => pick('copies', 'many')}>
-                        More than one
-                      </FOpt>
-                      <FOpt on={filters.copies === 'one'} onClick={() => pick('copies', 'one')}>
-                        At most one
-                      </FOpt>
-                    </FGroup>
-                    <FGroup icon="IconVault(xWhite).png" title="Vault status">
-                      <FOpt
-                        on={filters.vault === 'vaulted'}
-                        onClick={() => pick('vault', 'vaulted')}
-                      >
-                        Vaulted
-                      </FOpt>
-                      <FOpt
-                        on={filters.vault === 'unvaulted'}
-                        onClick={() => pick('vault', 'unvaulted')}
-                      >
-                        Unvaulted
-                      </FOpt>
-                    </FGroup>
-                    <FGroup icon="IconTradeRequestSentIcon(xWhite).png" title="Market order">
-                      <FOpt on={filters.order === 'listed'} onClick={() => pick('order', 'listed')}>
-                        Listed
-                      </FOpt>
-                      <FOpt
-                        on={filters.order === 'unlisted'}
-                        onClick={() => pick('order', 'unlisted')}
-                      >
-                        Not listed
-                      </FOpt>
-                    </FGroup>
-                    <FGroup icon="IconProjectionT4(xWhite).png" title="Part type">
-                      <FOpt on={filters.type === 'non'} onClick={() => pick('type', 'non')}>
-                        Non-prime
-                      </FOpt>
-                      <FOpt on={filters.type === 'prime'} onClick={() => pick('type', 'prime')}>
-                        Prime
-                      </FOpt>
-                    </FGroup>
-                    <FGroup glyph="★" title="Favorites">
-                      <FOpt on={filters.fav === 'only'} onClick={() => pick('fav', 'only')}>
-                        Favorites only
-                      </FOpt>
-                      <FOpt on={filters.fav === 'exclude'} onClick={() => pick('fav', 'exclude')}>
-                        Exclude favorites
-                      </FOpt>
-                    </FGroup>
-                    <FGroup plat title="Minimum sell price">
-                      {([5, 10, 15] as const).map((v) => (
-                        <FOpt
-                          key={v}
-                          on={filters.minPrice === v}
-                          onClick={() => pick('minPrice', v)}
-                        >
-                          <span className="flex items-center gap-1">
-                            &gt;{v} <PlatIcon size={12} />
-                          </span>
-                        </FOpt>
-                      ))}
-                    </FGroup>
-                    <FGroup icon="IconCrafted(xWhite).png" title="Set completion">
-                      <FOpt on={filters.set === 'complete'} onClick={() => pick('set', 'complete')}>
-                        Complete sets
-                      </FOpt>
-                      <FOpt
-                        on={filters.set === 'incomplete'}
-                        onClick={() => pick('set', 'incomplete')}
-                      >
-                        Incomplete sets
-                      </FOpt>
-                    </FGroup>
-                    <FGroup plat title="Missing parts cost">
-                      {([10, 25, 50] as const).map((v) => (
-                        <FOpt
-                          key={v}
-                          on={filters.maxMissing === v}
-                          onClick={() => pick('maxMissing', v)}
-                        >
-                          <span className="flex items-center gap-1">
-                            ≤{v} <PlatIcon size={12} />
-                          </span>
-                        </FOpt>
-                      ))}
-                    </FGroup>
-                  </>
-                )}
-              </div>
-            </div>
-          </NcCard>
-        </div>
+        <FilterBar
+          active={nActive > 0}
+          onClear={() => {
+            setFilters({})
+            setView('owned')
+          }}
+        >
+          {tab === 'mods' || tab === 'arcanes' ? (
+            <>
+              {tab === 'mods' && ff('allMods', 'Unowned mods', [[true, 'Include']])}
+              {ff('copies', 'Copies owned', [
+                ['many', 'More than one'],
+                ['one', 'At most one']
+              ])}
+              {ff('order', 'Market order', [
+                ['listed', 'Listed'],
+                ['unlisted', 'Not listed']
+              ])}
+              {ff('fav', 'Favorites', [
+                ['only', 'Favorites only'],
+                ['exclude', 'Exclude favorites']
+              ])}
+              {ff('minPrice', 'Minimum sell price', [
+                [5, '>5 plat'],
+                [10, '>10 plat'],
+                [15, '>15 plat']
+              ])}
+              {tab === 'mods' &&
+                ff('equipped', 'Equipped', [
+                  ['yes', 'Equipped'],
+                  ['no', 'Not equipped']
+                ])}
+              {ff('rank', 'Rank', [
+                ['ranked', 'Ranked up'],
+                ['unranked', 'Unranked']
+              ])}
+            </>
+          ) : (
+            <>
+              {tab !== 'sets' && (
+                <FilterField
+                  label="Selling"
+                  value={view === 'owned' ? '' : view}
+                  onChange={(v) => setView(v === '' ? 'owned' : (v as View))}
+                  options={[
+                    { value: '', label: 'Any' },
+                    { value: 'safe', label: 'Safe to list' },
+                    { value: 'over', label: 'Overlisted' }
+                  ]}
+                />
+              )}
+              {ff('result', 'Resulting item', [
+                ['have', 'Owned / mastered'],
+                ['missing', 'Not owned or mastered']
+              ])}
+              {ff('copies', 'Copies owned', [
+                ['many', 'More than one'],
+                ['one', 'At most one']
+              ])}
+              {ff('vault', 'Vault status', [
+                ['vaulted', 'Vaulted'],
+                ['unvaulted', 'Unvaulted']
+              ])}
+              {ff('order', 'Market order', [
+                ['listed', 'Listed'],
+                ['unlisted', 'Not listed']
+              ])}
+              {ff('type', 'Part type', [
+                ['non', 'Non-prime'],
+                ['prime', 'Prime']
+              ])}
+              {ff('fav', 'Favorites', [
+                ['only', 'Favorites only'],
+                ['exclude', 'Exclude favorites']
+              ])}
+              {ff('minPrice', 'Minimum sell price', [
+                [5, '>5 plat'],
+                [10, '>10 plat'],
+                [15, '>15 plat']
+              ])}
+              {ff('set', 'Set completion', [
+                ['complete', 'Complete sets'],
+                ['incomplete', 'Incomplete sets']
+              ])}
+              {ff('maxMissing', 'Missing parts cost', [
+                [10, '≤10 plat'],
+                [25, '≤25 plat'],
+                [50, '≤50 plat']
+              ])}
+            </>
+          )}
+        </FilterBar>
       )}
 
       {/* content */}
@@ -907,51 +767,6 @@ export default function InventoryPage(): React.JSX.Element {
           <ModDetail row={selected} plat={platOf(selected)} onClose={() => setSelected(null)} />
         ))}
     </div>
-  )
-}
-
-function FGroup({
-  icon,
-  glyph,
-  plat,
-  title,
-  children
-}: {
-  icon?: string
-  glyph?: string
-  plat?: boolean
-  title: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center gap-1.5 text-slate-200">
-        {icon && <WikiIcon file={icon} title={title} color="#7dd3c0" size={16} />}
-        {glyph && <span className="text-amber-300">{glyph}</span>}
-        {plat && <PlatIcon size={14} />}
-        {title}
-      </div>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
-    </div>
-  )
-}
-
-function FOpt({
-  on,
-  onClick,
-  children
-}: {
-  on: boolean
-  onClick: () => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <button
-      onClick={onClick}
-      className={`rounded-md border px-2.5 py-1 ${on ? 'border-violet-400/70 bg-violet-500/20 font-semibold text-white' : 'border-slate-600 text-slate-300 hover:bg-slate-700/50'}`}
-    >
-      {children}
-    </button>
   )
 }
 

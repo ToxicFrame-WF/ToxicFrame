@@ -14,7 +14,7 @@ import {
   getRelicDrops,
   getSyndicateShop
 } from './gameData'
-import { getPrice, getCachedPrices, loadPriceCache } from './priceService'
+import { getPrice, getCachedPrices, loadOrderBook } from './orderBook'
 import { getItemMeta } from './itemMeta'
 import { getWorldState } from './worldState'
 import { getArbitrations, getArbitrationForecast } from './arbitrations'
@@ -45,9 +45,20 @@ import { getCraftables, resetCraftingCache } from './craftingData'
 import { getRecipeMap } from './recipes'
 import { getAcrithisWares } from './acrithis'
 import { getStatsHistory } from './statsHistory'
-import { getMarketStats, onScanDone, prioritizeMarketItem, startMarketScan } from './marketScan'
+import {
+  getMarketHistory,
+  getMarketStats,
+  prioritizeMarketItem,
+  startMarketScan
+} from './marketScan'
 import { checkContractChange, checkContractCreate } from './contractInput'
-import { clearUndercutTold, getLiveDeals, liveRound, undercutRound } from './marketLive'
+import {
+  clearUndercutTold,
+  getLiveDeals,
+  startLiveLoop,
+  undercutRound,
+  watchMarket
+} from './marketLive'
 import { getRivenGrades } from './rivenGrades'
 import { getRivenData } from './rivenData'
 import { searchAuctions } from './rivenSearch'
@@ -97,7 +108,8 @@ import {
   showOverlay
 } from './overlay'
 import type { GameEvent } from './gameEvents'
-import { isWarframeActive, shutdownOcr, warmOcr } from './ocr'
+import { shutdownOcr, warmOcr } from './ocr'
+import { isWarframeForeground } from './foreground'
 import {
   onGameEvent,
   rewardLayout,
@@ -293,7 +305,7 @@ app.whenReady().then(() => {
   }, notifyGameInfo)
   setTradeHandler((t) => void autoTrackTrade(t))
   setGameEventHandler(onGameEvent)
-  registerOverlayHotkey(isWarframeActive, showRecommend, toggleRivenPanel)
+  registerOverlayHotkey(isWarframeForeground, showRecommend, toggleRivenPanel)
   // after the main window, so they do not slow the start
   setTimeout(() => {
     ensureWindow()
@@ -440,7 +452,9 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('market:stats', () => getMarketStats())
+  ipcMain.handle('market:history', () => getMarketHistory())
   ipcMain.handle('market:live', () => getLiveDeals())
+  ipcMain.handle('market:watch', (_e, open: boolean) => watchMarket(Boolean(open)))
   ipcMain.handle('market:scan', () => {
     void startMarketScan() // runs in the background; progress arrives as market:progress
   })
@@ -458,16 +472,16 @@ app.whenReady().then(() => {
     return getItemOrders(slug)
   })
   ipcMain.handle('market:top', (_e, slug: string) => getTopOrders(slug))
-  loadPriceCache()
+  loadOrderBook()
 
   createWindow()
   // the market scan starts with the app, after startup's own requests, so Market activity is
   // usually ready by the time it is opened
   setTimeout(() => void startMarketScan(), 30_000)
   setInterval(() => void startMarketScan(), 6 * 3_600_000) // only stale items are fetched again
-  // live prices of the best deals: after every scan, then every 10 minutes
-  onScanDone(() => void liveRound())
-  setInterval(() => void liveRound(), 10 * 60_000)
+  // online prices for Market activity: runs while the page is open or deal alerts are on; this
+  // starts it within a minute of deal alerts being switched on
+  setInterval(() => void startLiveLoop(), 60_000)
   setTimeout(() => void undercutRound(), 60_000)
   setInterval(() => void undercutRound(), 10 * 60_000)
 
