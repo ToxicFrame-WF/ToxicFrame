@@ -25,6 +25,9 @@ fn main() {
             "ws_open",
             "ws_send",
             "ws_close",
+            "update_check",
+            "update_install",
+            "set_close_to_tray",
         ]),
     ))
     .expect("tauri build failed");

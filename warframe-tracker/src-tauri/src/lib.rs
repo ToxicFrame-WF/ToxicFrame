@@ -5,12 +5,18 @@ mod ocr;
 mod screen;
 mod procs;
 mod secrets;
+mod tray;
+mod updates;
 mod wsbridge;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
     tauri::Builder::default()
+        // first, per the plugin docs: a second launch brings the (maybe hidden) window back
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_main(app)))
+        .on_window_event(tray::on_window_event)
+        .manage(tray::CloseToTray::default())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -46,10 +52,14 @@ pub fn run() {
             secrets::secret_set,
             wsbridge::ws_open,
             wsbridge::ws_send,
-            wsbridge::ws_close
+            wsbridge::ws_close,
+            updates::update_check,
+            updates::update_install,
+            tray::set_close_to_tray
         ])
         .manage(wsbridge::Sockets::default())
         .manage(ocr::OcrProc::default())
+        .manage(updates::Pending::default())
         .setup(|app| {
             // Built in code, not tauri.conf.json: a transparent window declared in the config
             // clashes with the other config windows' WebView2 environment (error 0x8007139F).

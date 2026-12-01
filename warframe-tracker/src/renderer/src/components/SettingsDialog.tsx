@@ -372,11 +372,17 @@ export default function SettingsDialog({
 }): React.JSX.Element {
   const [tab, setTab] = useState<Tab>(initialTab)
   const [message, setMessage] = useState('')
+  const [version, setVersion] = useState<string | null>(null)
+  const [updateMsg, setUpdateMsg] = useState('')
   const [wfm, setWfm] = useState<WfmStatus>({ linked: false })
   const [loginOpen, setLoginOpen] = useState(false)
   const settings = useSettings()
 
   useEffect(() => {
+    window.api
+      .getAppVersion()
+      .then(setVersion)
+      .catch(() => {})
     window.api
       .getWfmStatus()
       .then(setWfm)
@@ -429,6 +435,13 @@ export default function SettingsDialog({
     )
   }
 
+  const check = async (): Promise<void> => {
+    setUpdateMsg('')
+    const r = await window.api.checkForUpdates({ manual: true })
+    if (r === 'none') setUpdateMsg("You're up to date.")
+    if (r === 'error') setUpdateMsg("Couldn't check for updates.")
+  }
+
   const btn =
     'rounded-lg border border-slate-600 bg-slate-900 px-3 py-1.5 text-sm hover:bg-slate-700'
 
@@ -471,6 +484,14 @@ export default function SettingsDialog({
                   onChange={(v) => updateSettings({ closeWarning: v })}
                   label="Show warning when trying to close the main app window"
                 />
+                {version && (
+                  <Toggle
+                    on={settings.closeToTray}
+                    onChange={(v) => updateSettings({ closeToTray: v })}
+                    label="Keep running in the tray when the window is closed"
+                    hint="Replaces the close warning: the window only hides. Quit from the tray icon"
+                  />
+                )}
                 <Toggle
                   on={settings.autoTrackTrades}
                   onChange={(v) => updateSettings({ autoTrackTrades: v })}
@@ -741,6 +762,35 @@ export default function SettingsDialog({
 
           {tab === 'other' && (
             <>
+              {version && (
+                <Section title="Updates">
+                  <p className="mb-3 text-sm text-slate-300">ToxicFrame {version}</p>
+                  <div className="mb-3 flex flex-wrap items-center gap-3">
+                    <span className="text-sm text-slate-300">Update channel</span>
+                    {(['stable', 'beta'] as const).map((c) => (
+                      <button
+                        key={c}
+                        aria-pressed={settings.updateChannel === c}
+                        onClick={() => {
+                          updateSettings({ updateChannel: c })
+                          if (c === 'beta') void check()
+                        }}
+                        className={
+                          settings.updateChannel === c
+                            ? 'rounded-lg border border-violet-400/60 bg-violet-500/20 px-3 py-1.5 text-sm text-violet-200'
+                            : btn
+                        }
+                      >
+                        {c === 'beta' ? 'Beta' : 'Stable'}
+                      </button>
+                    ))}
+                  </div>
+                  <button onClick={() => void check()} className={btn}>
+                    Check for updates
+                  </button>
+                  {updateMsg && <p className="mt-3 text-sm text-sky-300">{updateMsg}</p>}
+                </Section>
+              )}
               <Section title="Your settings">
                 <div className="flex flex-wrap items-center gap-3">
                   <button onClick={downloadSettings} className={btn}>

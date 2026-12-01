@@ -27,7 +27,9 @@ export interface Settings {
   preloadPrices: boolean
   cardRefinement: Refinement
   closeWarning: boolean
+  closeToTray: boolean // Tauri build: closing the window hides it to the tray
   autoTrackTrades: boolean // mark warframe.market orders sold when an in-game trade finishes
+  updateChannel: 'stable' | 'beta' // which update feed the Tauri build follows
   overlayRecommend: boolean // in-game Recommended relics overlay
   overlayRewards: boolean // in-game relic reward prices
   overlayRiven: boolean // in-game riven grades and listings
@@ -71,7 +73,9 @@ const DEFAULTS: Settings = {
   preloadPrices: true,
   cardRefinement: 'Radiant',
   closeWarning: false,
+  closeToTray: false,
   autoTrackTrades: true,
+  updateChannel: 'stable',
   dealAlert: 30,
   overlayRecommend: true,
   overlayRewards: true,
@@ -163,6 +167,7 @@ function syncMain(prev: Settings | null, s: Settings): void {
   if (
     prev &&
     prev.closeWarning === s.closeWarning &&
+    prev.closeToTray === s.closeToTray &&
     prev.moveToSecondary === s.moveToSecondary &&
     prev.autoTrackTrades === s.autoTrackTrades &&
     prev.dealAlert === s.dealAlert &&
@@ -179,6 +184,7 @@ function syncMain(prev: Settings | null, s: Settings): void {
   try {
     window.api?.setAppPrefs({
       closeWarning: s.closeWarning,
+      closeToTray: s.closeToTray,
       moveToSecondary: s.moveToSecondary,
       autoTrackTrades: s.autoTrackTrades,
       dealAlert: s.dealAlert,

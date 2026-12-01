@@ -1,5 +1,7 @@
 # Public repo only: build the Windows installer for a version tag and publish it as a GitHub Release.
-# vX.Y.Z-tauri.N tags build the Tauri installer instead (job `tauri`) and publish a DRAFT pre-release.
+# Tauri (job `tauri`): vX.Y.Z-tauri.N = draft pre-release, no channel files; vX.Y.Z-beta.N = published pre-release + beta.json;
+# vX.Y.Z = normal release + stable.json and beta.json. Plain/beta tags build Tauri only when repo variable RELEASE_APP=tauri, else Electron.
+# Channel files live on the fixed pre-release `updater`.
 name: Release
 
 on:
@@ -11,7 +13,7 @@ permissions:
 
 jobs:
   windows:
-    if: github.repository == 'ToxicFrame-WF/ToxicFrame' && !contains(github.ref_name, '-tauri.')
+    if: github.repository == 'ToxicFrame-WF/ToxicFrame' && !contains(github.ref_name, '-tauri.') && vars.RELEASE_APP != 'tauri'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -57,7 +59,7 @@ jobs:
           fi
 
   tauri:
-    if: github.repository == 'ToxicFrame-WF/ToxicFrame' && contains(github.ref_name, '-tauri.')
+    if: github.repository == 'ToxicFrame-WF/ToxicFrame' && (contains(github.ref_name, '-tauri.') || vars.RELEASE_APP == 'tauri')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -100,27 +102,47 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npx tauri build
 
-      - name: Publish draft release
+      - name: Publish release
         shell: bash
         working-directory: warframe-tracker/src-tauri/target/release/bundle/nsis
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
           set -e
           files=(*-setup.exe)
           exe="${files[0]}"
+          # channel: stable (no "-"), beta (-beta.), anything else (-tauri.) = draft without channel files
+          if [[ "$TAG" != *-* ]]; then channel=stable; elif [[ "$TAG" == *-beta.* ]]; then channel=beta; else channel=draft; fi
+          if [ ! -f "$exe.sig" ] && [ "$channel" != draft ]; then
+            echo "::error::no updater signature (signing secrets missing): refusing to publish $TAG"
+            exit 1
+          fi
           if [ -f "$exe.sig" ]; then
             files+=("$exe.sig")
-            # updater manifest; the url points at the asset on this (draft) release
+            # updater manifest; the url points at the asset of THIS release
             url="https://github.com/$REPO/releases/download/$TAG/$exe"
             sig="$(cat "$exe.sig")"
             node -e 'const [v,url,sig]=process.argv.slice(1);require("fs").writeFileSync("latest.json",JSON.stringify({version:v,notes:"ToxicFrame "+v,pub_date:new Date().toISOString(),platforms:{"windows-x86_64":{signature:sig,url}}},null,2))' "${TAG#v}" "$url" "$sig"
-            files+=(latest.json)
+            if [ "$channel" = draft ]; then files+=(latest.json); fi
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
           else
-            gh release create "$TAG" "${files[@]}" --draft --prerelease --title "ToxicFrame $TAG" --generate-notes
+            case "$channel" in
+              draft) flags=(--draft --prerelease) ;;
+              beta) flags=(--prerelease) ;;
+              stable) flags=(--latest) ;;
+            esac
+            gh release create "$TAG" "${files[@]}" "${flags[@]}" --title "ToxicFrame $TAG" --generate-notes
+          fi
+          if [ "$channel" != draft ]; then
+            # fixed pre-release holding the channel files (pre-release so it never becomes "latest")
+            gh release view updater >/dev/null 2>&1 || gh release create updater --prerelease --target "$SHA" --title "Update channel files - do not delete" --notes "stable.json and beta.json read by the in-app updater."
+            cp latest.json beta.json
+            up=(beta.json)
+            if [ "$channel" = stable ]; then cp latest.json stable.json; up+=(stable.json); fi
+            gh release upload updater "${up[@]}" --clobber
           fi

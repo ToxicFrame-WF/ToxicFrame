@@ -44,6 +44,7 @@ const api = {
   wfmLogout: () => ipcRenderer.invoke('wfm:logout'),
   setAppPrefs: (prefs: {
     closeWarning?: boolean
+    closeToTray?: boolean
     moveToSecondary?: boolean
     autoTrackTrades?: boolean
     dealAlert?: number
@@ -131,6 +132,9 @@ const api = {
   getArchonShards: () => ipcRenderer.invoke('inventory:shards'),
   getStatsHistory: () => ipcRenderer.invoke('stats:history'),
   getHour12: () => ipcRenderer.invoke('system:hour12'),
+  // updates are a Tauri-build feature
+  checkForUpdates: () => Promise.resolve('unsupported' as const),
+  getAppVersion: () => Promise.resolve(null),
   getRivenGrades: () => ipcRenderer.invoke('rivens:grades'),
   getRivenData: () => ipcRenderer.invoke('rivens:data'),
   getRivenCatalog: () => ipcRenderer.invoke('rivens:catalog'),

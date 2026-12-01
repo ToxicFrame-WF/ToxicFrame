@@ -1,10 +1,12 @@
 import { getCurrentWindow, availableMonitors, currentMonitor } from '@tauri-apps/api/window'
 import { PhysicalPosition } from '@tauri-apps/api/dpi'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { check } from '@tauri-apps/plugin-updater'
+import { invoke } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { rpc, onBackend } from './rpc-client'
 import { confirmBox } from '../components/confirmBox'
+import { getSettings } from '../settings'
 
 // window.api for the Tauri build. Later steps add real functions to `ported`.
 // Members that are not invoke-style in src/preload/index.ts (callers expect no Promise):
@@ -117,6 +119,7 @@ ported.simulateGameEvent = (ev: never) => void rpc('overlay:simulate', ev)
 // Window controls belong to the page in Tauri (Electron does them in the main process).
 // The settings page mirrors closeWarning / moveToSecondary here through setAppPrefs.
 let closeWarning = false
+let closeToTray = false
 let moveToSecondary = false
 let secondaryDone = false
 async function toSecondary(): Promise<void> {
@@ -132,8 +135,16 @@ async function toSecondary(): Promise<void> {
     )
   )
 }
-ported.setAppPrefs = (p: { closeWarning?: boolean; moveToSecondary?: boolean }) => {
+ported.setAppPrefs = (p: {
+  closeWarning?: boolean
+  closeToTray?: boolean
+  moveToSecondary?: boolean
+}) => {
   closeWarning = !!p?.closeWarning
+  if (!!p?.closeToTray !== closeToTray || p?.closeToTray === undefined) {
+    closeToTray = !!p?.closeToTray
+    void invoke('set_close_to_tray', { on: closeToTray }).catch(() => {})
+  }
   moveToSecondary = !!p?.moveToSecondary
   // once per launch, and only on the very first run: after that the window-state plugin
   // restores the saved place (shortcut: a flag in localStorage stands in for "no saved state")
@@ -163,10 +174,31 @@ ported.getHour12 = () =>
   Promise.resolve(
     new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ?? null
   )
+ported.getAppVersion = () => getVersion()
+ported.checkForUpdates = async (): Promise<UpdateResult> => {
+  try {
+    const found = await invoke<{ version: string } | null>('update_check', {
+      channel: getSettings().updateChannel
+    })
+    if (!found) return 'none'
+    const ok = await confirmBox({
+      title: 'Update available',
+      message: `ToxicFrame ${found.version} is available. Update now?`,
+      confirm: 'Update now'
+    })
+    if (!ok) return 'declined'
+    await invoke('update_install')
+    await relaunch()
+    return 'installing'
+  } catch (e) {
+    console.warn('update check failed', e)
+    return 'error'
+  }
+}
 if ('__TAURI_INTERNALS__' in window && getCurrentWindow().label === 'main') {
   let closing = false
   void getCurrentWindow().onCloseRequested((e) => {
-    if (!closeWarning) return
+    if (!closeWarning || closeToTray) return // with the tray on, Rust just hides the window
     e.preventDefault()
     if (closing) return // a second click while the box is open
     closing = true
@@ -180,21 +212,8 @@ if ('__TAURI_INTERNALS__' in window && getCurrentWindow().label === 'main') {
     })
   })
 
-  // update check a little after start; any failure (offline, no release yet) is only a warning
-  setTimeout(() => {
-    void (async () => {
-      const update = await check()
-      if (!update) return
-      const ok = await confirmBox({
-        title: 'Update available',
-        message: `ToxicFrame ${update.version} is available. Update now?`,
-        confirm: 'Update now'
-      })
-      if (!ok) return
-      await update.downloadAndInstall()
-      await relaunch()
-    })().catch((e) => console.warn('update check failed', e))
-  }, 15000)
+  // update check a little after start; failures are only a console warning
+  setTimeout(() => void ported.checkForUpdates(), 15000)
 
   // Electron's window-open handler: only https links go to the browser
   const open = (url: string): void => {

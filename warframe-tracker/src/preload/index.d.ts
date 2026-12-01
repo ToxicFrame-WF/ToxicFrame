@@ -23,6 +23,7 @@ export interface ArbiState {
   run: ArbiRun | null
 }
 declare global {
+  type UpdateResult = 'unsupported' | 'none' | 'installing' | 'declined' | 'error'
   type WfmPresence = 'invisible' | 'online' | 'ingame'
   type NotifyKind =
     'arbitration' | 'marketDeal' | 'undercut' | 'trade' | 'reward' | 'chat' | 'cycle' | 'sniper'
@@ -524,6 +525,7 @@ declare global {
       wfmLogout: () => Promise<void>
       setAppPrefs: (prefs: {
         closeWarning?: boolean
+        closeToTray?: boolean
         moveToSecondary?: boolean
         autoTrackTrades?: boolean
         dealAlert?: number
@@ -614,6 +616,8 @@ declare global {
       startMarketScan: () => Promise<void>
       onMarketProgress: (cb: (p: MarketProgress) => void) => () => void
       getHour12: () => Promise<boolean | null>
+      checkForUpdates: (opts?: { manual: boolean }) => Promise<UpdateResult>
+      getAppVersion: () => Promise<string | null>
       getRivenGrades: () => Promise<
         Record<string, { core: string[]; good: string[]; neg: string[] }>
       >
