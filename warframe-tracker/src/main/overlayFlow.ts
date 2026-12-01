@@ -14,7 +14,7 @@ import {
   type GameArea
 } from './rewardReader'
 import { rewardBoxes } from './rewardGeometry'
-import { isWarframeForeground } from './foreground'
+import { isWarframeActive, isWarframeForeground, isWarframeRunning } from './foreground'
 import { getRivenCatalog } from './marketContracts'
 import { parseRivenText } from './rivenParse'
 import { analyseRiven } from './rivenOverlay'
@@ -67,7 +67,13 @@ export async function watchScreen(): Promise<void> {
   watching = true
   try {
     if (!(await isWarframeForeground())) {
-      if (prefs.overlayKeepTabbed) return // keep what is shown; the screen is not Warframe's to read
+      if (prefs.overlayKeepTabbed) {
+        // keep what is shown while tabbed out (the screen is not Warframe's to read), until the game closes
+        if (await isWarframeRunning()) return
+        hideOverlay()
+        screenNow = null
+        return
+      }
       // alt-tabbed out: the picker panel must not stay on top of other apps
       if (screenNow === 'picker') hideOverlay('recommend')
       hideOverlay('riven')
@@ -76,10 +82,13 @@ export async function watchScreen(): Promise<void> {
     }
     const area = await gameArea(true)
     const img = await captureArea(area, 0.5)
-    const now = await readScreen(prefs.menuScale, img, prefs.overlayRiven)
-    // one unreadable frame is not a closed screen; the riven button vanishes for seconds while
-    // a cycle animates, so that panel waits ~5 s of misses
-    if (!now && screenNow && ++misses < (screenNow === 'riven' ? 10 : 2)) return
+    const now = await readScreen(prefs.menuScale, img, prefs.overlayRiven, screenNow === 'riven')
+    // one unreadable frame is not a closed screen (the riven screen is kept by its "FITS IN" label
+    // while the cycle button animates away)
+    // the foreground answer is cached ~1 s: right after an alt-tab this frame shows another app,
+    // which is not a closed screen either (the tabbed-out branch decides on the next tick)
+    if (!now && screenNow && !(await isWarframeActive())) return
+    if (!now && screenNow && ++misses < 2) return
     misses = 0
     if (now !== screenNow) {
       const was = screenNow
@@ -194,6 +203,9 @@ async function logOverlayError(text: string): Promise<void> {
 // rolls beside them (one panel for the current roll, plus the old roll on the confirm screen).
 // Panels are drawn at a 380 px reference width and zoomed with the window, left or right edge.
 let rivenKey = ''
+// the shown read: the game draws its cursor into the frame, so a later read of the same cards with
+// the cursor over a line knows fewer stats and must not replace it
+let rivenShown = { names: '', tagged: 0 }
 let rivenBusy = false
 let rivenOff = false // the hotkey closed it: stay closed until the screen is left
 export function toggleRivenPanel(): void {
@@ -218,11 +230,18 @@ async function showRiven(known?: GameArea): Promise<void> {
     if (key === rivenKey && getOverlayState().panel === 'riven') return
     rivenKey = key
     const weapons = Object.values((await getRivenCatalog()).weapons).map((w) => w.name)
-    const [now, old] = await Promise.all([
-      analyseRiven(parseRivenText(read.now, weapons), cost),
-      analyseRiven(parseRivenText(read.old, weapons))
-    ])
+    const [pNow, pOld] = [parseRivenText(read.now, weapons), parseRivenText(read.old, weapons)]
+    const [now, old] = await Promise.all([analyseRiven(pNow, cost), analyseRiven(pOld)])
     if (!now) return
+    const names = `${pNow.name}|${old ? pOld.name : ''}`
+    const tagged = [now, old].reduce((n, c) => n + (c?.stats.filter((x) => x.tag).length ?? 0), 0)
+    if (
+      getOverlayState().panel === 'riven' &&
+      names === rivenShown.names &&
+      tagged < rivenShown.tagged
+    )
+      return
+    rivenShown = { names, tagged }
     const sf = area.display.scaleFactor
     const k = area.w / 2560
     const data = {

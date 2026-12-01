@@ -610,6 +610,9 @@ declare global {
       getArbiState: () => Promise<ArbiState>
       getArbiRuns: () => Promise<ArbiRun[]>
       onArbiShow: (cb: () => void) => () => void
+      // Electron only (absent in the Tauri build): settings.json for the Tauri import, "has moved" notice
+      saveSettingsFile?: (json: string) => void
+      movedCheck?: () => Promise<string | null>
       onArbiState: (cb: (s: ArbiState) => void) => () => void
       onArbiRuns: (cb: () => void) => () => void
       onOverlayState: (cb: (s: OverlayState) => void) => () => void

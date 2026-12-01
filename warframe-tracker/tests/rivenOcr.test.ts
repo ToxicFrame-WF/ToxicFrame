@@ -10,7 +10,18 @@ import { fileURLToPath } from 'node:url'
 import { registerHooks } from 'node:module'
 import { mockExports } from './mockExports.ts'
 
-mock.module('electron', mockExports({ app: { getPath: () => tmpdir() } }))
+mock.module(
+  'electron',
+  mockExports({
+    app: { getPath: () => tmpdir() },
+    BrowserWindow: class {},
+    desktopCapturer: {},
+    globalShortcut: {},
+    nativeImage: {},
+    screen: {}
+  })
+)
+mock.module('@electron-toolkit/utils', mockExports({ is: { dev: false } }))
 registerHooks({
   resolve: (spec, ctx, next) => {
     try {
@@ -21,8 +32,13 @@ registerHooks({
     }
   }
 })
+const { setPlatform } = await import('../src/main/platform/platform.ts')
+const { electronNative } = await import('../src/main/platform/electronNative.ts')
+// the real PowerShell OCR child; without a platform ocrImage threw and both tests skipped
+setPlatform({ ocrProcess: electronNative.ocrProcess } as Parameters<typeof setPlatform>[0])
 const { ocrImage, shutdownOcr } = await import('../src/main/ocr.ts')
-const { rivenBox, RIVEN_OLD_OFFSET } = await import('../src/main/rewardGeometry.ts')
+const { rivenBox, RIVEN_SHOW_RANKED, RIVEN_OLD_OFFSET } =
+  await import('../src/main/rewardGeometry.ts')
 const { parseRivenText } = await import('../src/main/rivenParse.ts')
 
 const dir = mkdtempSync(join(tmpdir(), 'rivenocr-'))
@@ -46,11 +62,23 @@ const WEAPONS = ['Skiajati', 'Skana', 'Kuva Skana']
 const SCALE = 85
 let n = 0
 
-async function read(file: string, offset: number): Promise<string[]> {
+async function read(
+  file: string,
+  offset: number,
+  box?: { x: number; y: number; w: number; h: number }
+): Promise<string[]> {
   const src = fixture(file)
   // PNG header: width at byte 16
   const w = (await import('node:fs')).readFileSync(src).readUInt32BE(16)
-  const b = rivenBox(w, SCALE, offset)
+  const k = w / 2560 // the fixtures are at menu scale 85, the reference
+  const b = box
+    ? {
+        x: Math.round(box.x * k),
+        y: Math.round(box.y * k),
+        w: Math.round(box.w * k),
+        h: Math.round(box.h * k)
+      }
+    : rivenBox(w, SCALE, offset)
   const out = join(dir, `${n++}.png`)
   execFileSync('powershell.exe', [
     '-NoProfile',
@@ -114,3 +142,12 @@ test('riven confirm screen: new card is read, old card on the left', opts, async
   )
   assert.equal(parseRivenText(old, WEAPONS).name, 'Skiajati Locti-cronitio')
 })
+
+test(
+  'riven screens: "SHOW RANKED" row reads on both (keeps the panel up while cycling)',
+  opts,
+  async () => {
+    for (const f of ['skiajati-cycle.png', 'skiajati-confirm.png'])
+      assert.match((await read(f, 0, RIVEN_SHOW_RANKED)).join(' '), /SHOW\s*RANKED|SPLICING/i)
+  }
+)

@@ -69,7 +69,7 @@ pub fn atomic_write(
 
 fn root(app: &AppHandle) -> Result<PathBuf, String> {
     // Roaming AppData on Windows (~/.local/share on Linux), not the bundle-identifier folder.
-    let d = app.path().data_dir().map_err(|e| e.to_string())?.join("ToxicFrame");
+    let d = crate::migrate::data_root(&app.path().data_dir().map_err(|e| e.to_string())?);
     fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     Ok(d)
 }

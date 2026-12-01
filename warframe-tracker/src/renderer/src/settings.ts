@@ -205,6 +205,7 @@ function syncMain(prev: Settings | null, s: Settings): void {
 let current = load()
 applyTheme()
 syncMain(null, current)
+window.api?.saveSettingsFile?.(JSON.stringify(current)) // once at start, for users who never save
 const listeners = new Set<() => void>()
 
 export function updateSettings(patch: Partial<Settings>): void {
@@ -215,6 +216,7 @@ export function updateSettings(patch: Partial<Settings>): void {
   } catch {
     // not critical
   }
+  window.api?.saveSettingsFile?.(JSON.stringify(current)) // Electron only: file for the Tauri import
   applyTheme()
   syncMain(previous, current)
   listeners.forEach((l) => l())
@@ -253,6 +255,10 @@ export function togglePartFavorite(id: string): void {
 export const getSettings = (): Settings => current
 export const resetSettings = (): void => updateSettings({ ...DEFAULTS })
 export const exportSettings = (): string => JSON.stringify(current, null, 2)
+// first start of the Tauri build: settings the Electron build left behind (setupDone included)
+export function importLegacySettings(text: string): void {
+  updateSettings(merge(JSON.parse(text)))
+}
 export function importSettings(text: string): boolean {
   try {
     updateSettings({ ...merge(JSON.parse(text)), setupDone: current.setupDone })

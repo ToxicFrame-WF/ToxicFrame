@@ -2,7 +2,13 @@ import { ocrImage } from './ocr'
 import { isWarframeForeground } from './foreground'
 import { eraFromText, isRivenButton, matchPart, screenFromTitle } from './partMatch'
 import { parseCycleCost } from '../renderer/src/rivenPlan'
-import { RIVEN_BUTTON, RIVEN_OLD_OFFSET, rewardBoxes, rivenBox } from './rewardGeometry'
+import {
+  RIVEN_BUTTON,
+  RIVEN_SHOW_RANKED,
+  RIVEN_OLD_OFFSET,
+  rewardBoxes,
+  rivenBox
+} from './rewardGeometry'
 import { platform, type GameArea, type Shot } from './platform/platform'
 
 export type RewardItem = { name: string | null; raw: string; score: number; quantity: number }
@@ -92,7 +98,8 @@ export async function readEra(menuScale: number, img?: Shot): Promise<string | n
 export async function readScreen(
   menuScale: number,
   img: Shot,
-  rivens = false
+  rivens = false,
+  onRiven = false // the riven panel is up: also accept the "SHOW RANKED" row
 ): Promise<'picker' | 'rewards' | 'riven' | null> {
   const box = { x: 150, y: 25, w: 1000, h: 110 }
   const read = await readBox(img, menuScale, box, 'title.png')
@@ -101,6 +108,14 @@ export async function readScreen(
   const screen = screenFromTitle(text)
   // the riven screens have no title that reads: the button under the card does
   if (!screen && rivens && isRivenButton(await readBox(img, menuScale, RIVEN_BUTTON, 'cycle.png')))
+    return 'riven'
+  // the button (and "FITS IN") vanish while a cycle animates; the bottom-right row stays.
+  // Read only while the panel is up, so other screens don't pay for a second OCR each second.
+  if (
+    !screen &&
+    onRiven &&
+    /SHOW\s*RANKED|SPLICING/i.test(await readBox(img, menuScale, RIVEN_SHOW_RANKED, 'ranked.png'))
+  )
     return 'riven'
   return screen
 }

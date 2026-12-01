@@ -6,6 +6,7 @@ export interface ConfirmOptions {
   title: string
   message: React.ReactNode
   confirm?: string // label of the confirming button, default "OK"
+  cancel?: string // label of the cancelling button, default "Cancel"
   danger?: boolean // red confirming button, for actions that remove something
 }
 
@@ -13,6 +14,7 @@ export default function ConfirmDialog({
   title,
   message,
   confirm = 'OK',
+  cancel = 'Cancel',
   danger,
   onDone
 }: ConfirmOptions & { onDone: (ok: boolean) => void }): React.JSX.Element {
@@ -67,7 +69,7 @@ export default function ConfirmDialog({
                 onClick={() => onDone(false)}
                 className="nc-quiet rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-700"
               >
-                Cancel
+                {cancel}
               </button>
               <button
                 autoFocus

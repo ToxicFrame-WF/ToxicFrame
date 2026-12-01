@@ -1,7 +1,7 @@
 // Reads the text of a riven card ("Bubonico Deci-toxifel", "+106% Status Duration",
 // "x0.56 Damage to Grineer"; the MR line is ignored). No Electron here, so tests can load it.
 import { matchPart } from './partMatch.ts'
-import { STATS, statName } from '../renderer/src/rivens.ts'
+import { STATS, formatStat, statName } from '../renderer/src/rivens.ts'
 
 export interface ParsedStat {
   text: string // as the card shows it
@@ -39,7 +39,11 @@ const STAT = /(?:^|[^a-z])([+\-�]|x)\s*(\d[\d ]*(?:\s?[.,]\s?\d+)?)\s*(%|s)?\s
 export function parseRivenText(lines: string[], weapons: string[]): ParsedRiven {
   const stats: ParsedStat[] = []
   let name = ''
-  for (const line of lines.map((l) => l.trim()).filter(Boolean)) {
+  let lastRaw = '' // the last stat's label as the card wrote it, for a wrapped second line
+  let lastNum = ''
+  // OCR can join the faction line onto the stat above: "+142.4% Finisher damage x0.62 Damage to …"
+  const split = lines.flatMap((l) => l.split(/\s+(?=x\s*\d[\d.,]*\s+damage to )/i))
+  for (const line of split.map((l) => l.trim()).filter(Boolean)) {
     // melee crit chance wraps "(x2 for Heavy Attacks)" onto its own line
     if (line.startsWith('(') && stats.length) {
       stats[stats.length - 1].text += ` ${line}`
@@ -53,19 +57,32 @@ export function parseRivenText(lines: string[], weapons: string[]): ParsedRiven 
       last.tag = 'SlideAttackCritChanceMod'
       continue
     }
-    const m = STAT.exec(line.replace(/0\s*\/\s*0/g, '%'))
+    // faction damage is always a multiplier, but the "x" at the card's edge can get lost
+    const m = STAT.exec(
+      line.replace(/0\s*\/\s*0/g, '%').replace(/^(?=\d[\d.,\s]*damage to )/i, 'x')
+    )
     if (m) {
       const raw = m[4].replace(/^\S\s+/, '') // a lone icon letter before the label
       const tag = tagFromLabel(raw)
       // one tag can have two names (Fire rate / Attack speed): keep the one the card used
       const names = STAT_TAGS.filter((t) => t[1] === tag).map((t) => t[0])
       const label = tag ? (matchPart(raw, names, 0)?.name ?? names[0]) : raw
-      const n = Number(m[2].replace(/\s/g, '').replace(',', '.'))
+      let num = m[2].replace(/\s/g, '').replace(',', '.')
+      let unit = m[3]
       const sign = m[1].toLowerCase()
+      // a stat the game always shows in % lost its sign: OCR read "+91.4%" as "+91.496"
+      // (the % became a digit; the card shows one decimal)
+      if (!unit && sign !== 'x' && tag && formatStat(tag, 1).endsWith('%')) {
+        num = num.replace(/(\.\d)\d+$/, '$1')
+        unit = '%'
+      }
+      const n = Number(num)
       const value =
-        sign === 'x' ? n - 1 : (sign === '+' ? 1 : -1) * (m[3] === 's' || !m[3] ? n : n / 100)
+        sign === 'x' ? n - 1 : (sign === '+' ? 1 : -1) * (unit === 's' || !unit ? n : n / 100)
+      lastRaw = raw
+      lastNum = `${m[1]}${num}${unit ? (unit === 's' ? 's' : '%') : ''}`
       stats.push({
-        text: `${m[1]}${m[2].replace(/\s/g, '')}${m[3] ? (m[3] === 's' ? 's' : '%') : ''} ${label}`.trim(),
+        text: `${lastNum} ${label}`.trim(),
         label,
         tag,
         value
@@ -75,12 +92,15 @@ export function parseRivenText(lines: string[], weapons: string[]): ParsedRiven 
     else if (/^[a-z]/i.test(line) && !/^mr(?![a-z])/i.test(line)) {
       // a long label wraps: "-100.2% Chance to Gain" / "Combo Count"
       const last = stats[stats.length - 1]
-      const label = `${last.label} ${line}`
-      const tag = tagFromLabel(label)
+      lastRaw = `${lastRaw} ${line}`
+      const tag = tagFromLabel(lastRaw)
       last.text = `${last.text} ${line}`
       if (tag) {
+        // keep the card's wording when the tag has two names (as for a one-line stat)
+        const names = STAT_TAGS.filter((t) => t[1] === tag).map((t) => t[0])
         last.tag = tag
-        last.label = label
+        last.label = matchPart(lastRaw, names, 0)?.name ?? names[0]
+        last.text = `${lastNum} ${last.label}`
       }
     }
   }
@@ -101,4 +121,38 @@ export function parseRivenText(lines: string[], weapons: string[]): ParsedRiven 
       }
     }
   return { name: words.slice(from).join(' '), weapon, stats }
+}
+
+// The label next to an element icon can get lost ("+126.1%" with "Slash" unread). The riven's
+// name is built from its positives: 2 -> prefix + suffix, 3 -> prefix-prefix + suffix (order
+// unknown here), so the one stat that rebuilds the name read from the card is the lost one.
+export function fillLostLabel(
+  p: ParsedRiven,
+  affix: Record<string, [string, string]>
+): ParsedRiven {
+  const lost = p.stats.filter((s) => !s.tag && s.value > 0)
+  const pos = p.stats.filter((s) => s.value > 0)
+  if (lost.length !== 1 || pos.length < 2 || pos.length > 3) return p
+  const target = (p.name.split(/\s+/).pop() ?? '').toLowerCase()
+  const known = pos.flatMap((s) => (s.tag ? [s.tag] : []))
+  const build = (o: string[]): string => {
+    const [a, b, c] = o.map((t) => affix[t] ?? ['', ''])
+    return c ? `${a[0]}-${b[0]}${c[1]}` : `${a[0]}${b[1]}`
+  }
+  const orders = (ts: string[]): string[][] =>
+    ts.length < 2
+      ? [ts]
+      : ts.flatMap((t, i) => orders(ts.filter((_, j) => j !== i)).map((o) => [t, ...o]))
+  const fits = Object.keys(affix).filter(
+    (t) =>
+      !known.includes(t) && orders([...known, t]).some((o) => build(o).toLowerCase() === target)
+  )
+  if (fits.length !== 1) return p
+  const label = STAT_TAGS.find((s) => s[1] === fits[0])?.[0] ?? fits[0]
+  return {
+    ...p,
+    stats: p.stats.map((s) =>
+      s === lost[0] ? { ...s, tag: fits[0], label, text: `${s.text} ${label}`.trim() } : s
+    )
+  }
 }

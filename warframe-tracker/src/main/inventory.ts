@@ -23,7 +23,7 @@ export interface InventoryStatus {
 
 let status: InventoryStatus = { state: 'none' }
 let running: Promise<InventoryStatus> | null = null
-let loaded = false
+let cacheRead: Promise<void> | null = null
 
 const cacheFile = (): string => platform().dataPath('inventory.json')
 
@@ -34,12 +34,15 @@ function broadcast(): void {
 }
 
 // Called when the log reports a login or a finished loading screen.
-export const notifyGameInfo = (): void => broadcast()
+// Loads the cache first: the startup log replay fires this before any page asked, and a
+// broadcast of the empty status would overwrite the cached inventory the pages already got.
+export const notifyGameInfo = (): void => void loadCache().then(broadcast)
 
-// Last successful pull, saved so the app shows it after a restart.
-async function loadCache(): Promise<void> {
-  if (loaded) return
-  loaded = true
+// Last successful pull, saved so the app shows it after a restart. Every caller waits for the
+// same read; returning early while it runs answered a second window with an empty status.
+const loadCache = (): Promise<void> => (cacheRead ??= readCache())
+
+async function readCache(): Promise<void> {
   try {
     const text = await platform().readText(cacheFile())
     if (text === null) return

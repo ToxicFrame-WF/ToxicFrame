@@ -256,8 +256,16 @@ export default function RivenPanel({
   const { cards, layout } = data
   if (!cards || !layout) return null
   // confirm screen: say which roll to keep (wanted stats first, then roll strength)
-  const score = (c: RivenCard): number =>
-    fit(c)?.score ?? (verdictOf(c) ? RANK[verdictOf(c)!] : 0) + avgQ(c) * 0.9
+  // without a plan: verdict, then how many stats are wanted, then how well the wanted ones rolled
+  // (an unwanted stat's strong roll must not beat a wanted stat)
+  const score = (c: RivenCard): number => {
+    const f = fit(c)
+    if (f) return f.score
+    const wanted = c.stats.filter((s) => !s.curse && isWanted(c, s.text, false))
+    const qs = wanted.flatMap((s) => (s.q === undefined ? [] : [s.q]))
+    const q = qs.length ? qs.reduce((a, b) => a + b, 0) / qs.length : avgQ(c)
+    return (verdictOf(c) ? RANK[verdictOf(c)!] : 0) * 10 + wanted.length + q * 0.9
+  }
   const pick: ('keep' | 'skip')[] | undefined =
     cards.length === 2
       ? score(cards[1]) > score(cards[0])

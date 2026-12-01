@@ -5,7 +5,7 @@ import { searchAuctions } from './rivenSearch'
 import { tagOf } from '../renderer/src/rivenFilter'
 import { lockAdvice, planOdds, slugTag, type PlanWants } from '../renderer/src/rivenPlan'
 import { rollingPlan } from './rivenSniper'
-import type { ParsedRiven } from './rivenParse'
+import { fillLostLabel, type ParsedRiven } from './rivenParse'
 import {
   abbrName,
   gradeRiven,
@@ -82,6 +82,7 @@ export async function analyseRiven(p: ParsedRiven, cost?: number): Promise<Riven
     getRivenData(),
     getRivenGrades()
   ])
+  Object.assign(p, fillLostLabel(p, data.affix)) // in place: keeps the weapon check above
   const slug = Object.keys(cat.weapons).find((k) => cat.weapons[k].name === p.weapon)
   const wf = slug ? cat.weapons[slug] : undefined
   const typeKey = Object.keys(data.values).find(

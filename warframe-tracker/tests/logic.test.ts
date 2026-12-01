@@ -17,7 +17,7 @@ import {
 } from '../src/renderer/src/rivens.ts'
 import { cycleKuva, migratePlans, planFit, rivenOdds } from '../src/renderer/src/rivenPlan.ts'
 import { variantMap } from '../src/renderer/src/rivenVariants.ts'
-import { parseRivenText } from '../src/main/rivenParse.ts'
+import { fillLostLabel, parseRivenText } from '../src/main/rivenParse.ts'
 import { rewardBoxes } from '../src/main/rewardGeometry.ts'
 import { eraFromText, matchPart, screenFromTitle } from '../src/main/partMatch.ts'
 import {
@@ -1762,6 +1762,77 @@ test('riven card text: faction multiplier is a negative', () => {
   assert.ok(Math.abs(p.stats[3].value + 0.44) < 1e-9)
 })
 
+// real OCR of Tauri crops (2026-12-01): the "x" at the card edge lost; a label wrapped in two
+test('riven card text: faction line without its x, wrapped two-name label', () => {
+  const a = parseRivenText(
+    [
+      'Skiajati Locti-',
+      'cronitio',
+      '+2.3 Range',
+      '+91.40/0 f Electricity',
+      '+59.8% Attack Speed',
+      '0.59 Damage to Infested',
+      'MR 15',
+      '033'
+    ],
+    ['Skiajati']
+  )
+  assert.deepEqual(
+    a.stats.map((s) => [s.tag, Math.round(s.value * 1000) / 1000]),
+    [
+      ['WeaponMeleeRangeIncMod', 2.3],
+      ['WeaponElectricityDamageMod', 0.914],
+      ['WeaponFireRateMod', 0.598],
+      ['WeaponFactionDamageInfested', -0.41]
+    ]
+  )
+  const b = parseRivenText(
+    [
+      'Skiajati Laci-critator',
+      '+2 Range',
+      '+66.6% Additional Combo',
+      'Count Chance',
+      '+183.9% Critical Chance',
+      '(x2 for Heavy Attacks)',
+      '-67.6% Heavy Attack',
+      'Efficiency',
+      'MR 15',
+      '034'
+    ],
+    ['Skiajati']
+  )
+  assert.deepEqual(
+    b.stats.map((s) => [s.label, s.tag]),
+    [
+      ['Range', 'WeaponMeleeRangeIncMod'],
+      ['Additional combo count chance', 'WeaponMeleeComboBonusOnHitMod'],
+      ['Critical chance', 'WeaponCritChanceMod'],
+      ['Heavy attack efficiency', 'WeaponMeleeComboEfficiencyMod']
+    ]
+  )
+  assert.equal(b.stats[1].text, '+66.6% Additional combo count chance')
+  const d = parseRivenText(
+    ['Skiajati Exi-mantido', '+96.4% Cold', '+142.4% Finisher Damage x0.62 Damage to Corpus'],
+    ['Skiajati']
+  )
+  assert.deepEqual(
+    d.stats.map((s) => s.tag),
+    ['WeaponFreezeDamageMod', 'WeaponMeleeFinisherDamageMod', 'WeaponFactionDamageCorpus']
+  )
+  // the faded card: "%" read as "6"; Range stays flat
+  const c = parseRivenText(
+    ['Skiajati Locti-', 'cronitio', '+2.3 Range', '+91.496 Electricity'],
+    ['Skiajati']
+  )
+  assert.deepEqual(
+    c.stats.map((s) => [s.text, Math.round(s.value * 1000) / 1000]),
+    [
+      ['+2.3 Range', 2.3],
+      ['+91.4% Electricity', 0.914]
+    ]
+  )
+})
+
 test('riven finder: match %, required stats, ranges', () => {
   const at = (slug: string, positive = true): RivenListing['attrs'][number] => ({
     slug,
@@ -2226,4 +2297,35 @@ test('weekly status: Endgame done from this week’s ticks only, hidden tasks ig
     weekStatus({ ...base, ticks: partial, hidden: [first.id] }).groupDone('Endgame'),
     true
   )
+})
+
+// real OCR (2026-12-01): "Slash" next to its red icon did not read; the name gives it back
+test('riven card text: a lost label is found from the riven name', () => {
+  const affix: Record<string, [string, string]> = {
+    WeaponCritChanceMod: ['crita', 'cron'],
+    WeaponFireRateMod: ['croni', 'dra'],
+    WeaponMeleeComboEfficiencyMod: ['forti', 'us'],
+    WeaponMeleeRangeIncMod: ['locti', 'tor'],
+    WeaponSlashDamageMod: ['sci', 'sus'],
+    WeaponFactionDamageGrineer: ['argi', 'con']
+  }
+  const p = parseRivenText(
+    [
+      'Skiajati Locti-',
+      'cronisus',
+      '0+2.3 Range',
+      '+58.5% Attack Speed',
+      '+126.1%',
+      'x0.6 Damage to Grineer',
+      'MR 15',
+      '041'
+    ],
+    ['Skiajati']
+  )
+  assert.equal(p.stats[2].tag, undefined)
+  const f = fillLostLabel(p, affix)
+  assert.equal(f.stats[2].tag, 'WeaponSlashDamageMod')
+  assert.equal(f.stats[2].text, '+126.1% Slash')
+  // no name match: left alone
+  assert.equal(fillLostLabel({ ...p, name: 'Skiajati Xx-yy' }, affix).stats[2].tag, undefined)
 })

@@ -57,6 +57,8 @@ const api = {
     manualInventory?: boolean
     setupDone?: boolean
   }) => ipcRenderer.send('prefs:set', prefs),
+  saveSettingsFile: (json: string) => ipcRenderer.send('settings:save', json),
+  movedCheck: (): Promise<string | null> => ipcRenderer.invoke('moved:check'),
   getNotifyConfig: () => ipcRenderer.invoke('notify:getConfig'),
   setNotifyConfig: (patch: unknown) => ipcRenderer.invoke('notify:setConfig', patch),
   testNotify: () => ipcRenderer.invoke('notify:test'),

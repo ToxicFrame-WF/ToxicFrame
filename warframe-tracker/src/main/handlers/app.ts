@@ -1,4 +1,5 @@
 import { setPrefsFromRenderer } from '../appPrefs'
+import { platform } from '../platform/platform'
 import { getMaskedConfig, notify, setNotifyConfig, testNotify } from '../notify'
 
 // Notification and prefs channels, shared by Electron and Tauri. Electron-free.
@@ -16,6 +17,15 @@ export const appHandlers: Record<string, (...args: never[]) => unknown> = {
         body: String(n.body),
         discord: n.discord
       })
+  },
+  // Electron's bridge release leaves its settings here; the Tauri build reads them once
+  'settings:legacy': async () => {
+    const p = platform().dataPath('settings.json')
+    const text = await platform().readText(p)
+    if (text === null) return null
+    await platform().writeTextAtomic(platform().dataPath('settings.imported.json'), text)
+    await platform().remove(p)
+    return text
   },
   'prefs:set': (patch: unknown) => setPrefsFromRenderer(patch)
 }

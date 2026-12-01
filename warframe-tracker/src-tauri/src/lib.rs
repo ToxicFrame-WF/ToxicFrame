@@ -1,6 +1,7 @@
 mod datafs;
 mod eelog;
 mod inventory;
+mod migrate;
 mod ocr;
 mod screen;
 mod procs;
@@ -9,9 +10,14 @@ mod tray;
 mod updates;
 mod wsbridge;
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_window_state::StateFlags;
 
 pub fn run() {
+    // before the Builder: no window (config windows included) exists yet to write to the data folder
+    if let Some(base) = dirs::data_dir() {
+        migrate::run(&base);
+    }
     tauri::Builder::default()
         // first, per the plugin docs: a second launch brings the (maybe hidden) window back
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_main(app)))
@@ -27,6 +33,8 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_denylist(&["overlay", "backend"])
+                // main starts hidden and the page shows it once drawn (no empty blue window)
+                .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
@@ -69,10 +77,23 @@ pub fn run() {
                 .visible(false)
                 .transparent(true)
                 .decorations(false)
+                // Windows draws a 1px border + shadow around undecorated windows (the grey frame)
+                .shadow(false)
                 .always_on_top(true)
                 .skip_taskbar(true)
                 .focused(false)
                 .build()?;
+            // fallback if the page never shows the main window (failed to load)
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if let Some(w) = handle.get_webview_window("main") {
+                    // shortcut: also shows a window closed to the tray within the first 5 s
+                    if !w.is_visible().unwrap_or(true) {
+                        let _ = w.show();
+                    }
+                }
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

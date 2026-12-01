@@ -17,6 +17,7 @@ import { worldHandlers } from './handlers/world'
 import { getPrefs, loadPrefs, setPrefs } from './appPrefs'
 import { logHandlers } from './handlers/log'
 import { appHandlers, SEND_ONLY } from './handlers/app'
+import { movedUrl, saveSettingsFile } from './movedCheck'
 import { notifyGameInfo, refreshInventory } from './inventory'
 import { inventoryHandlers } from './handlers/inventory'
 import {
@@ -195,6 +196,10 @@ Promise.all([app.whenReady(), loadPrefs(), loadTradeLog(), loadStatsHistory()]).
     'window:isMaximized',
     (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false
   )
+
+  // Electron-only bridge to the Tauri build (settings file, "has moved" notice)
+  ipcMain.on('settings:save', (_e, json: unknown) => saveSettingsFile(json))
+  ipcMain.handle('moved:check', () => movedUrl())
 
   // Data for the UI
   for (const [ch, fn] of Object.entries({

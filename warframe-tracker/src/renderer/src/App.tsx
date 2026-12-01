@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import TopNav, { ScreenHeader } from './components/TopNav'
 import DataExport from './components/DataExport'
 import RelicList from './components/RelicList'
@@ -32,6 +33,9 @@ import SettingsDialog, { type Tab as SettingsTab } from './components/SettingsDi
 import SetupScreen from './components/SetupScreen'
 import { useSettings } from './settings'
 import { usePersisted } from './hooks/usePersisted'
+import { confirmBox } from './components/confirmBox'
+
+let movedShown = false
 
 function App(): React.JSX.Element {
   const [page, setPage] = usePersisted('App.page', 'relics')
@@ -46,6 +50,11 @@ function App(): React.JSX.Element {
   useWeeklyBaseline()
   // a clicked notification (live market deal) opens its page
   useEffect(() => window.api.onNavigate(setPage), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Tauri starts the main window hidden (tauri.conf.json): show it once the app has rendered,
+  // so the empty page while the scripts load never shows
+  useEffect(() => {
+    if ('__TAURI_INTERNALS__' in window) void getCurrentWindow().show()
+  }, [])
   useEffect(
     () =>
       window.api.onFinderPrefill((d) => {
@@ -61,6 +70,22 @@ function App(): React.JSX.Element {
   }, [setPage])
   // an Arbitration run started: show the Live tab (when that setting is on)
   useEffect(() => window.api.onArbiShow(() => setPage('arbitrations-live')), [setPage])
+  // Electron only (no movedCheck in Tauri): the Tauri build is out, point the user to it
+  useEffect(() => {
+    void window.api.movedCheck?.().then(async (url) => {
+      // once per app start (StrictMode runs this effect twice in dev)
+      if (!url || movedShown) return
+      movedShown = true
+      const go = await confirmBox({
+        title: 'ToxicFrame has moved',
+        message:
+          'ToxicFrame has moved to a new, faster version. Download it here; your data comes over automatically. Uninstall this old version afterwards.',
+        confirm: 'Download',
+        cancel: 'Later'
+      })
+      if (go) window.open(url, '_blank')
+    })
+  }, [])
   // "Compare" on My orders: show the item in the right panel's Buy / Sell tab
   const [compare, setCompare] = useState<{ slug: string; rank?: number; id: number } | null>(null)
   const onCompare = (slug: string, rank?: number): void => {

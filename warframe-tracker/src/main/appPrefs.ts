@@ -18,6 +18,8 @@ export interface AppPrefs {
   autoOpenArbi: boolean // switch to the Arbitrations > Live tab when a run starts
   manualInventory: boolean // the inventory helper only runs on the Refresh button
   setupDone: boolean // the first-run screen was accepted
+  movedCheckAt: number // last GitHub check for the Tauri release (Electron "has moved" notice)
+  movedUrl: string // the Tauri release page, once found
   menuScale: number // the game's Menu Scale (it is saved with the account, so the player sets it)
   notify?: NotifyConfig // routing of notifications; see notify.ts (webhook stays in the main process)
   // where the window was when it last closed (normal size + position) and whether it was maximized
@@ -39,7 +41,9 @@ const DEFAULTS: AppPrefs = {
   autoOpenArbi: true,
   menuScale: 100,
   manualInventory: false,
-  setupDone: false
+  setupDone: false,
+  movedCheckAt: 0,
+  movedUrl: ''
 }
 let prefs: AppPrefs = { ...DEFAULTS }
 let loaded = false
@@ -78,6 +82,8 @@ export function setPrefsFromRenderer(patch: unknown): void {
       k in DEFAULTS &&
       k !== 'notify' &&
       k !== 'window' &&
+      k !== 'movedCheckAt' &&
+      k !== 'movedUrl' &&
       typeof v === typeof DEFAULTS[k as keyof AppPrefs]
     )
       ok[k] = v

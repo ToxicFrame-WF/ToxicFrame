@@ -6,7 +6,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { rpc, onBackend } from './rpc-client'
 import { confirmBox } from '../components/confirmBox'
-import { getSettings } from '../settings'
+import { getSettings, importLegacySettings } from '../settings'
 
 // window.api for the Tauri build. Later steps add real functions to `ported`.
 // Members that are not invoke-style in src/preload/index.ts (callers expect no Promise):
@@ -250,6 +250,29 @@ if ('__TAURI_INTERNALS__' in window) {
       return () => Promise.reject(new Error(`${name}: not ported to Tauri yet`))
     }
   })
+}
+
+// once, main window only: bring in the Electron build's settings.json (copied by the Rust migration)
+if ('__TAURI_INTERNALS__' in window && location.hash !== '#overlay') {
+  void (async () => {
+    try {
+      if (getCurrentWindow().label !== 'main' || localStorage.getItem('toxicframe.settings')) return
+      const text = await rpc('settings:legacy')
+      if (typeof text !== 'string') return
+      importLegacySettings(text)
+      const n = (JSON.parse(text) as { notify?: Record<string, unknown> }).notify
+      const chat = (n?.templates as { chat?: unknown } | undefined)?.chat
+      if (n && typeof n === 'object')
+        await rpc('notify:setConfig', {
+          routes: typeof n.routes === 'object' && n.routes ? n.routes : undefined,
+          templates: typeof chat === 'string' ? { chat } : undefined,
+          chatOnlyBackground:
+            typeof n.chatOnlyBackground === 'boolean' ? n.chatOnlyBackground : undefined
+        })
+    } catch {
+      /* no legacy settings, or unreadable: keep the defaults */
+    }
+  })()
 }
 
 // dev only: poke the backend from devtools (see backend.ts debug:* handlers)
