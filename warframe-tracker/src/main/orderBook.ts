@@ -1,8 +1,6 @@
-import { app, BrowserWindow } from 'electron'
-import { join } from 'path'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 import { wfmFetch } from './wfm'
-import { getWfmSlug } from './wfmAccount'
+import { getWfmSlug, loadWfmAccount } from './wfmAccount'
 import { getMarketStats } from './marketScan'
 import {
   bestFromEntry,
@@ -23,7 +21,7 @@ export type { PriceResult }
 // and the Buy / Sell panel all read and feed it, so an item is requested once, not three times.
 const API = 'https://api.warframe.market/v2'
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-const file = (): string => join(app.getPath('userData'), 'orderBook.json')
+const file = (): string => platform().dataPath('orderBook.json')
 
 const mapTop = (list: unknown[] | undefined): BookOrder[] =>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -68,12 +66,9 @@ function scheduleSave(): void {
   if (saveTimer) return
   saveTimer = setTimeout(() => {
     saveTimer = null
-    try {
-      writeFileSync(file() + '.tmp', JSON.stringify(book.all()))
-      renameSync(file() + '.tmp', file())
-    } catch {
+    writeJsonAtomic(file(), book.all()).catch(() => {
       // not critical
-    }
+    })
   }, 2000)
 }
 
@@ -83,12 +78,13 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null
 const listeners: ((slug: string) => void)[] = []
 export const onBookChange = (cb: (slug: string) => void): void => void listeners.push(cb)
 
-function flush(): void {
+async function flush(): Promise<void> {
   flushTimer = null
   const batch = [...changed.values()]
   changed.clear()
+  await loadWfmAccount() // own order is left out of the median only once the slug is known
   const out = batch.flatMap(pricesOf)
-  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('prices:update', out)
+  platform().emit('prices:update', out)
   for (const slug of new Set(batch.map((e) => e.slug))) listeners.forEach((cb) => cb(slug))
 }
 
@@ -97,7 +93,7 @@ const book = createBook({
   onChange: (e) => {
     scheduleSave()
     changed.set(bookKey(e.slug, e.rank), e)
-    if (!flushTimer) flushTimer = setTimeout(flush, 500)
+    if (!flushTimer) flushTimer = setTimeout(() => void flush(), 500)
   }
 })
 
@@ -108,22 +104,27 @@ function pricesOf(e: BookEntry): PriceResult[] {
   return e.rank === 0 ? [p(e.slug), p(bookKey(e.slug, 0))] : [p(bookKey(e.slug, e.rank))]
 }
 
-export function loadOrderBook(): void {
+export async function loadOrderBook(): Promise<void> {
   try {
-    book.load(JSON.parse(readFileSync(file(), 'utf8')) as BookEntry[])
+    const saved = await readJson<BookEntry[]>(file())
+    if (saved) book.load(saved)
   } catch {
     // no cache yet
   }
 }
 
 export async function getPrice(slug: string, force = false, rank?: number): Promise<PriceResult> {
+  await loadWfmAccount()
   const e = await book.get(slug, rank ?? 0, { force })
   const med7 = getMarketStats().items[slug]?.med7 ?? 0
   return priceFromEntry(e, rank != null ? bookKey(slug, rank) : slug, med7, getWfmSlug())
 }
 
 // Every price saved so far, even old ones, so the UI can show them instantly on launch.
-export const getCachedPrices = (): PriceResult[] => book.all().flatMap(pricesOf)
+export async function getCachedPrices(): Promise<PriceResult[]> {
+  await loadWfmAccount()
+  return book.all().flatMap(pricesOf)
+}
 
 export const getBookEntry = (slug: string, maxAge?: number, rank = 0): Promise<BookEntry> =>
   book.get(slug, rank, { maxAge })

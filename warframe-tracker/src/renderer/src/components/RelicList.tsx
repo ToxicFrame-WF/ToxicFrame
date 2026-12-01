@@ -47,7 +47,7 @@ const SORTS: { key: SortKey; label: string; disabled?: boolean }[] = [
   { key: 'bestDucat', label: 'Best upgrade, ducats' }
 ]
 
-// rarity as a coloured stripe on the tile's left edge: an inline shadow, so the Night City
+// rarity as a coloured stripe on the tile's left edge: an inline shadow, so the Neo-Toxik
 // button outline (which overrides border colours) can't hide it
 const RARITY_STRIPE: Record<string, string> = {
   Common: '#b0703a',
@@ -62,7 +62,7 @@ const splitReward = (item: string): [string, string] => {
 
 const RARITY_STYLE: Record<string, string> = {
   Common: 'border-amber-700/40 bg-amber-900/10',
-  Uncommon: 'border-white/15 bg-white/5', // not slate-500: Night City turns that red
+  Uncommon: 'border-white/15 bg-white/5', // not slate-500: Neo-Toxik turns that red
   Rare: 'border-yellow-400/60 bg-yellow-400/10'
 }
 

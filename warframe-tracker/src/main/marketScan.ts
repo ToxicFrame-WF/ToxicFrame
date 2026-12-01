@@ -1,6 +1,4 @@
-import { app, BrowserWindow } from 'electron'
-import { join } from 'path'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 import { wfmFetch } from './wfm'
 import { getItemMeta } from './itemMeta'
 import { dailyMedians, summarize, type MarketStat, type StatsPayload } from './marketMath'
@@ -43,36 +41,42 @@ const URGENT_AGE = 3_600_000
 const urgent: string[] = []
 let done = 0
 let total = 0
-const file = (): string => join(app.getPath('userData'), 'market-stats.json')
+const file = (): string => platform().dataPath('market-stats.json')
 
-function load(): Saved {
-  if (data) return data
-  try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8')) as Saved
-    if (saved.v !== VERSION && saved.sets) {
-      // older summaries mixed relic refinements and miscounted the week: refetch every item,
-      // keep the set contents (unchanged)
-      saved.items = {}
-      saved.v = VERSION
+let loading: Promise<Saved> | null = null
+// Reads the saved file into memory once; the sync getters see nothing before it resolves.
+export function loadMarketStats(): Promise<unknown> {
+  if (data) return Promise.resolve(data)
+  return (loading ??= (async () => {
+    try {
+      const saved = await readJson<Saved>(file())
+      if (saved) {
+        if (saved.v !== VERSION && saved.sets) {
+          // older summaries mixed relic refinements and miscounted the week: refetch every item,
+          // keep the set contents (unchanged)
+          saved.items = {}
+          saved.v = VERSION
+        }
+        if (saved.v === VERSION) return (data = saved)
+      }
+    } catch {
+      // nothing usable saved
     }
-    if (saved.v === VERSION) return (data = saved)
-  } catch {
-    // nothing saved yet
-  }
-  return (data = { v: VERSION, items: {}, sets: {} })
+    return (data = { v: VERSION, items: {}, sets: {} })
+  })())
 }
+// sync: the loaded data, else an empty one that is not kept (so a later load is not overwritten)
+const load = (): Saved => data ?? { v: VERSION, items: {}, sets: {} }
 // temp file + rename: a crash mid-write leaves the last good copy
-const save = (): void => {
+const save = async (): Promise<void> => {
   try {
-    writeFileSync(file() + '.tmp', JSON.stringify(load()))
-    renameSync(file() + '.tmp', file())
+    await writeJsonAtomic(file(), load())
   } catch {
     // locked for a moment: the next save tries again, the scan keeps going
   }
 }
 const emit = (): void => {
-  for (const w of BrowserWindow.getAllWindows())
-    w.webContents.send('market:progress', { scanning: running, done, total })
+  platform().emit('market:progress', { scanning: running, done, total })
 }
 
 export function getMarketStats(): {
@@ -103,6 +107,7 @@ export async function startMarketScan(): Promise<void> {
   running = true
   try {
     const meta = await getItemMeta()
+    await loadMarketStats()
     const d = load()
     const now = Date.now()
     // items known to sell first, then never-scanned ones, rarely-sold ones last; oldest first
@@ -146,7 +151,7 @@ export async function startMarketScan(): Promise<void> {
     const step = async (): Promise<void> => {
       done++
       if (done % 25 === 0) emit()
-      if (done % 100 === 0) save()
+      if (done % 100 === 0) await save()
       await drainUrgent()
     }
     const fresh = (s: string): boolean =>
@@ -178,7 +183,7 @@ export async function startMarketScan(): Promise<void> {
     }
     for (const s of slugs) await stat(s)
     await drainUrgent()
-    save()
+    await save()
   } finally {
     running = false
     emit()

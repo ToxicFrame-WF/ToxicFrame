@@ -12,7 +12,7 @@ export default function WikiIcon({
   color: string
   size?: number
 }): React.JSX.Element {
-  // !border-0: icons skip the Night City picture frame. Only the wiki's white "(xWhite)" icons can be tinted; coloured pictures are shown as they are
+  // !border-0: icons skip the Neo-Toxik picture frame. Only the wiki's white "(xWhite)" icons can be tinted; coloured pictures are shown as they are
   if (!file.includes('(xWhite)'))
     return (
       <img

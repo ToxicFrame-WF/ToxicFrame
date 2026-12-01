@@ -4,18 +4,10 @@ import Icon from './Icon'
 import PlatIcon from './PlatIcon'
 import { variantMap } from '../rivenVariants'
 import { openFinder } from '../rivenFind'
+import { PolarityIcon } from './DrainPolarity'
 
 // Weapon half of the item details window: stats per attack mode and the riven market.
 
-const POLARITY: Record<string, string> = {
-  madurai: 'V',
-  vazarin: 'D',
-  naramon: '—',
-  zenurik: '≡',
-  unairu: 'Ʊ',
-  penjaga: 'P',
-  umbra: 'U'
-}
 const round = (n: number): number => Math.round(n * 100) / 100
 const duration = (s: number): string =>
   s >= 86400 ? `${round(s / 86400)} day` : `${Math.round(s / 3600)} h`
@@ -99,9 +91,7 @@ export function WeaponStats({ detail }: { detail: ItemDetail }): React.JSX.Eleme
       <div className="mt-2 flex items-center gap-2 text-sm font-semibold">
         <span className="text-xs font-normal text-slate-300">Polarities</span>
         {detail.polarities.map((p, i) => (
-          <span key={i} title={p}>
-            {POLARITY[p] ?? p[0]?.toUpperCase()}
-          </span>
+          <PolarityIcon key={i} polarity={p} size={16} />
         ))}
         {!detail.polarities.length && '—'}
       </div>

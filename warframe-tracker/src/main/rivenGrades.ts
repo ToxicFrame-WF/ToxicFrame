@@ -1,6 +1,4 @@
-import { app, net } from 'electron'
-import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { platform } from './platform/platform'
 import { rulesFromCsv, type GradeRule } from './rivenSheet'
 import { cachedLoad } from './cachedLoad'
 
@@ -12,14 +10,14 @@ const SHEET = 'https://docs.google.com/spreadsheets/d/1zbaeJBuBn44cbVKzJins_E3hT
 const TABS = ['0', '1505239276', '1413904270', '289737427', '965095749'] // primary … robotic
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000
 const BACKOFF = 10 * 60 * 1000
-const file = (): string => join(app.getPath('userData'), 'riven-grades-3.json')
+const file = (): string => platform().dataPath('riven-grades-3.json')
 
 type Rules = Record<string, GradeRule>
 
 async function download(): Promise<Rules> {
   const rules: Rules = {}
   for (const gid of TABS) {
-    const res = await net.fetch(`${SHEET}/export?format=csv&gid=${gid}`)
+    const res = await platform().fetch(`${SHEET}/export?format=csv&gid=${gid}`)
     if (!res.ok) throw new Error(`grades tab ${gid} returned ${res.status}`)
     Object.assign(rules, rulesFromCsv(await res.text()))
   }
@@ -29,15 +27,17 @@ async function download(): Promise<Rules> {
 
 export const getRivenGrades = cachedLoad<Rules>({
   download,
-  readSaved: () => {
+  readSaved: async () => {
     try {
-      const s = JSON.parse(readFileSync(file(), 'utf8')) as { at: number; rules: Rules }
+      const text = await platform().readText(file())
+      if (text === null) return null // nothing saved yet
+      const s = JSON.parse(text) as { at: number; rules: Rules }
       return { at: s.at, data: s.rules }
     } catch {
-      return null // nothing saved yet
+      return null
     }
   },
-  save: (s) => writeFileSync(file(), JSON.stringify({ at: s.at, rules: s.data })),
+  save: (s) => platform().writeTextAtomic(file(), JSON.stringify({ at: s.at, rules: s.data })),
   empty: {},
   maxAge: MAX_AGE,
   backoff: BACKOFF

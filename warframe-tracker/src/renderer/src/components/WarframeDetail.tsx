@@ -8,22 +8,12 @@ import Pic from './Pic'
 import NcCard from './NcCard'
 import PlatIcon from './PlatIcon'
 import { WeaponStats, WeaponRivens } from './WeaponSection'
+import { PolarityIcon } from './DrainPolarity'
 
 // Warframe details window: lore, components with owned counts and relic sources, stats and
 // abilities. Opened from the Archon shards inspect window.
 
 type Comp = WarframeDetail['components'][number]
-
-const POLARITY: Record<string, string> = {
-  madurai: 'V',
-  vazarin: 'D',
-  naramon: '—',
-  zenurik: '≡',
-  unairu: 'Ʊ',
-  penjaga: 'P',
-  umbra: 'U',
-  aura: 'A'
-}
 
 export default function WarframeDetail({
   uniqueName,
@@ -360,14 +350,12 @@ export default function WarframeDetail({
                                 title={detail.polarities.join(', ')}
                               >
                                 {detail.aura && (
-                                  <span title={`Aura: ${detail.aura}`} className="text-violet-300">
-                                    {POLARITY[detail.aura] ?? '?'}
+                                  <span className="text-violet-300">
+                                    <PolarityIcon polarity={detail.aura} label="Aura" size={16} />
                                   </span>
                                 )}
                                 {detail.polarities.map((p, i) => (
-                                  <span key={i} title={p}>
-                                    {POLARITY[p] ?? p[0]?.toUpperCase()}
-                                  </span>
+                                  <PolarityIcon key={i} polarity={p} size={16} />
                                 ))}
                                 {!detail.polarities.length && !detail.aura && '—'}
                               </div>

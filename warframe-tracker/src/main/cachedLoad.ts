@@ -1,9 +1,11 @@
 // Shared loader for downloaded data kept on disk: parsed copy in memory, one in-flight download,
 // the stale copy kept when a download fails, and no new attempt for `backoff` ms after a failure.
+type MaybeAsync<R> = R | Promise<R>
+
 export interface CachedLoadOptions<T> {
   download: () => Promise<T> // throws on failure
-  readSaved: () => { at: number; data: T } | null
-  save: (saved: { at: number; data: T }) => void
+  readSaved: () => MaybeAsync<{ at: number; data: T } | null>
+  save: (saved: { at: number; data: T }) => MaybeAsync<void>
   empty: T // returned when nothing is saved and the download failed
   maxAge: number
   backoff: number
@@ -16,16 +18,19 @@ export function cachedLoad<T>(o: CachedLoadOptions<T>): () => Promise<T> {
   let inflight: Promise<T> | null = null
   let failedAt = -Infinity
   return async () => {
-    mem ??= o.readSaved()
+    if (!mem) {
+      const saved = await o.readSaved()
+      mem ??= saved // a download may have finished meanwhile
+    }
     if (mem && now() - mem.at < o.maxAge) return mem.data
     if (inflight) return inflight
     if (now() - failedAt < o.backoff) return mem?.data ?? o.empty
     inflight = o
       .download()
-      .then((data) => {
+      .then(async (data) => {
         mem = { at: now(), data }
         try {
-          o.save(mem)
+          await o.save(mem)
         } catch (e) {
           console.error('Could not save downloaded data:', e)
         }

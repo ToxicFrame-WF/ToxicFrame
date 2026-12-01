@@ -1,0 +1,70 @@
+mod datafs;
+mod eelog;
+mod inventory;
+mod ocr;
+mod screen;
+mod procs;
+mod secrets;
+mod wsbridge;
+
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        // main window only: the overlay is placed by code, the backend is hidden
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["overlay", "backend"])
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            datafs::data_dir,
+            datafs::fs_read_text,
+            datafs::fs_write_text,
+            datafs::fs_exists,
+            datafs::fs_modified,
+            datafs::fs_remove,
+            datafs::fs_list,
+            eelog::eelog_read,
+            inventory::inventory_fetch,
+            ocr::ocr_start,
+            ocr::ocr_send,
+            ocr::ocr_stop,
+            screen::capture_area,
+            screen::shot_box,
+            screen::shot_release,
+            screen::overlay_show,
+            screen::foreground_window,
+            procs::proc_running,
+            secrets::secret_get,
+            secrets::secret_set,
+            wsbridge::ws_open,
+            wsbridge::ws_send,
+            wsbridge::ws_close
+        ])
+        .manage(wsbridge::Sockets::default())
+        .manage(ocr::OcrProc::default())
+        .setup(|app| {
+            // Built in code, not tauri.conf.json: a transparent window declared in the config
+            // clashes with the other config windows' WebView2 environment (error 0x8007139F).
+            WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html#overlay".into()))
+                .title("ToxicFrame overlay")
+                .inner_size(400.0, 300.0)
+                .visible(false)
+                .transparent(true)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focused(false)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running ToxicFrame");
+}

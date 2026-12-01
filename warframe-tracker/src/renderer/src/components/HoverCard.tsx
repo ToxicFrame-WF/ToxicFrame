@@ -3,7 +3,7 @@ import NcCard from './NcCard'
 
 // A list row that opens a card when hovered or focused (keyboard too). The card is fixed to the
 // window, beside the row, so scrolling panels can't clip it, and it moves up when it would run
-// past the bottom. In Night City it is the house card frame with `title` in its tab.
+// past the bottom. In Neo-Toxik it is the house card frame with `title` in its tab.
 export default function HoverCard({
   title,
   content,

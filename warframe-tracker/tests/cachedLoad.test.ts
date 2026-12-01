@@ -61,3 +61,19 @@ test('nothing saved and offline gives the empty value', async () => {
   const s = setup(null, () => true)
   assert.equal(await s.get(), 'empty')
 })
+
+test('accepts async readSaved and save', async () => {
+  let saved: { at: number; data: string } | null = null
+  const get = cachedLoad<string>({
+    download: async () => 'fresh',
+    readSaved: async () => saved,
+    save: async (s) => {
+      saved = s
+    },
+    empty: 'empty',
+    maxAge: 1000,
+    backoff: 100
+  })
+  assert.equal(await get(), 'fresh')
+  assert.equal(saved?.data, 'fresh')
+})

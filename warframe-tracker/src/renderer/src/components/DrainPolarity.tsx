@@ -17,7 +17,27 @@ const POLARITY: Record<string, string> = {
   naramon: 'Naramon',
   zenurik: 'Zenurik',
   unairu: 'Unairu',
-  penjaga: 'Penjaga'
+  penjaga: 'Penjaga',
+  // the wiki's weapon/Warframe data: a slot that takes any polarity
+  universal: 'Any',
+  aura: 'Any'
+}
+
+// One polarity as the game's icon (weapon and Warframe windows), the name on hover.
+export function PolarityIcon({
+  polarity,
+  label,
+  size = 14
+}: {
+  polarity: string
+  label?: string // e.g. "Aura"
+  size?: number
+}): React.JSX.Element {
+  const name = POLARITY[polarity] ?? polarity
+  const title = `${label ? `${label}: ` : ''}${name} polarity`
+  return (
+    <WikiIcon file={`${name}_Pol(xWhite).png`} title={title} color="currentColor" size={size} />
+  )
 }
 
 export default function DrainPolarity({

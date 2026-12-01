@@ -1,8 +1,6 @@
-import { app, net } from 'electron'
-import { join } from 'path'
+import { platform } from './platform/platform'
 import { loadNames } from './worldState'
 import { NO_NAMES, type Names } from './worldMath'
-import { readFileSync, statSync, writeFileSync } from 'fs'
 import { shared } from './shared'
 
 export interface ArbitrationSlot {
@@ -29,7 +27,7 @@ const UA = 'ToxicFrame/0.1 (Warframe companion app)'
 const TIERS_URL = 'https://browse.wf/supplemental-data/arbyTiers.js'
 let tiers: Record<string, string> | null = null
 let tiersLoadedAt = 0
-const tiersCacheFile = (): string => join(app.getPath('userData'), 'arby-tiers.js')
+const tiersCacheFile = (): string => platform().dataPath('arby-tiers.js')
 
 function parseTiers(text: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -39,14 +37,30 @@ function parseTiers(text: string): Record<string, string> {
 }
 
 // A saved copy younger than the max age counts as fresh: no download at app start.
-function readFresh<T>(file: string, parse: (t: string) => T, empty: (v: T) => boolean): T | null {
+async function readFresh<T>(
+  file: string,
+  parse: (t: string) => T,
+  empty: (v: T) => boolean
+): Promise<{ value: T; at: number } | null> {
   try {
-    const at = statSync(file).mtimeMs
-    if (Date.now() - at >= MAX_AGE_MS) return null
-    const v = parse(readFileSync(file, 'utf8'))
-    return empty(v) ? null : v
+    const at = await platform().modifiedAt(file)
+    if (at === null || Date.now() - at >= MAX_AGE_MS) return null
+    const v = parse((await platform().readText(file)) ?? '')
+    return empty(v) ? null : { value: v, at }
   } catch {
     return null
+  }
+}
+
+const fail = (): never => {
+  throw new Error('no saved copy')
+}
+
+async function saveCopy(file: string, text: string): Promise<void> {
+  try {
+    await platform().writeTextAtomic(file, text)
+  } catch {
+    // not critical
   }
 }
 
@@ -54,23 +68,19 @@ const loadTiers = shared(loadTiersOnce)
 async function loadTiersOnce(): Promise<Record<string, string>> {
   if (tiers && Date.now() - tiersLoadedAt < MAX_AGE_MS) return tiers
   if (!tiers) {
-    const fresh = readFresh(tiersCacheFile(), parseTiers, (v) => !Object.keys(v).length)
+    const fresh = await readFresh(tiersCacheFile(), parseTiers, (v) => !Object.keys(v).length)
     if (fresh) {
-      tiersLoadedAt = statSync(tiersCacheFile()).mtimeMs
-      return (tiers = fresh)
+      tiersLoadedAt = fresh.at
+      return (tiers = fresh.value)
     }
   }
   try {
-    const res = await net.fetch(TIERS_URL, { headers: { 'User-Agent': UA } })
+    const res = await platform().fetch(TIERS_URL, { headers: { 'User-Agent': UA } })
     if (!res.ok) throw new Error(`tiers returned ${res.status}`)
     const text = await res.text()
     const parsed = parseTiers(text)
     if (Object.keys(parsed).length) {
-      try {
-        writeFileSync(tiersCacheFile(), text)
-      } catch {
-        // not critical
-      }
+      await saveCopy(tiersCacheFile(), text)
       tiersLoadedAt = Date.now()
       return (tiers = parsed)
     }
@@ -81,7 +91,7 @@ async function loadTiersOnce(): Promise<Record<string, string>> {
     tiersLoadedAt = Date.now() - MAX_AGE_MS + 60 * 60 * 1000 // stale copy: retry in an hour
   else {
     try {
-      tiers = parseTiers(readFileSync(tiersCacheFile(), 'utf8'))
+      tiers = parseTiers((await platform().readText(tiersCacheFile())) ?? fail())
       tiersLoadedAt = Date.now() - MAX_AGE_MS + 60 * 60 * 1000 // try again in an hour
     } catch {
       tiers = {} // unrated for now
@@ -95,7 +105,7 @@ let schedule: [number, string][] | null = null
 let loadedAt = 0
 type NodeTable = Names['nodes']
 
-const cacheFile = (): string => join(app.getPath('userData'), 'arbys.txt')
+const cacheFile = (): string => platform().dataPath('arbys.txt')
 
 // Every line is "<unix time>,<node id>", one per hour.
 function parse(text: string): [number, string][] {
@@ -112,14 +122,14 @@ const loadSchedule = shared(loadScheduleOnce)
 async function loadScheduleOnce(): Promise<[number, string][] | null> {
   if (schedule && Date.now() - loadedAt < MAX_AGE_MS) return schedule
   if (!schedule) {
-    const fresh = readFresh(cacheFile(), parse, (v) => !v.length)
+    const fresh = await readFresh(cacheFile(), parse, (v) => !v.length)
     if (fresh) {
-      loadedAt = statSync(cacheFile()).mtimeMs
-      return (schedule = fresh)
+      loadedAt = fresh.at
+      return (schedule = fresh.value)
     }
   }
   try {
-    const res = await net.fetch(SCHEDULE_URL, {
+    const res = await platform().fetch(SCHEDULE_URL, {
       headers: { 'User-Agent': 'ToxicFrame/0.1 (personal hobby tracker)' }
     })
     if (!res.ok) throw new Error(`schedule returned ${res.status}`)
@@ -128,11 +138,7 @@ async function loadScheduleOnce(): Promise<[number, string][] | null> {
     if (parsed.length) {
       schedule = parsed
       loadedAt = Date.now()
-      try {
-        writeFileSync(cacheFile(), text)
-      } catch {
-        // not critical
-      }
+      await saveCopy(cacheFile(), text)
       return schedule
     }
   } catch (e) {
@@ -142,7 +148,7 @@ async function loadScheduleOnce(): Promise<[number, string][] | null> {
     loadedAt = Date.now() - MAX_AGE_MS + 60 * 60 * 1000 // stale copy: retry in an hour
   else {
     try {
-      schedule = parse(readFileSync(cacheFile(), 'utf8'))
+      schedule = parse((await platform().readText(cacheFile())) ?? fail())
       loadedAt = Date.now() - MAX_AGE_MS + 60 * 60 * 1000 // try the network again in an hour
     } catch {
       // no saved copy either

@@ -30,7 +30,7 @@ const RARITY_TEXT: Record<string, string> = {
 }
 const RARITY_STYLE: Record<string, string> = {
   Common: 'border-amber-700/40 bg-amber-900/10',
-  Uncommon: 'border-white/15 bg-white/5', // not slate-500: Night City turns that red
+  Uncommon: 'border-white/15 bg-white/5', // not slate-500: Neo-Toxik turns that red
   Rare: 'border-yellow-400/60 bg-yellow-400/10'
 }
 const RARITY_BAR: Record<string, string> = {

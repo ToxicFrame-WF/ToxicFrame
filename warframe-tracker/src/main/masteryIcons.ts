@@ -1,15 +1,13 @@
 // Mastery rank badge icons from the official wiki (File:IconRank<N>.png). Fetched once as a
 // rank -> thumbnail-url map and cached ~30 days, like planetIcons.
 
-import { app, net } from 'electron'
-import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 
 const WIKI = 'https://wiki.warframe.com'
 const MAX_RANK = 40 // covers MR30 plus the Legendary ranks
 const THUMB = 96
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
-const file = (): string => join(app.getPath('userData'), 'mastery-icons.json')
+const file = (): string => platform().dataPath('mastery-icons.json')
 
 let cache: Record<number, string> | null = null
 
@@ -18,7 +16,9 @@ async function fetchIcons(): Promise<Record<number, string>> {
   const url =
     `${WIKI}/api.php?action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=${THUMB}` +
     `&titles=${encodeURIComponent(titles)}`
-  const res = await net.fetch(url, { headers: { 'User-Agent': 'ToxicFrame/0.1 (hobby tracker)' } })
+  const res = await platform().fetch(url, {
+    headers: { 'User-Agent': 'ToxicFrame/0.1 (hobby tracker)' }
+  })
   if (!res.ok) return {}
   const json = (await res.json()) as {
     query?: { pages?: Record<string, { title?: string; imageinfo?: { thumburl?: string }[] }> }
@@ -36,11 +36,8 @@ export async function getMasteryIcons(): Promise<Record<number, string>> {
   if (cache) return cache
 
   try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8')) as {
-      at: number
-      icons: Record<number, string>
-    }
-    if (Date.now() - saved.at < MAX_AGE_MS && Object.keys(saved.icons).length > 0) {
+    const saved = await readJson<{ at: number; icons: Record<number, string> }>(file())
+    if (saved && Date.now() - saved.at < MAX_AGE_MS && Object.keys(saved.icons).length > 0) {
       cache = saved.icons
       return cache
     }
@@ -52,7 +49,7 @@ export async function getMasteryIcons(): Promise<Record<number, string>> {
   if (Object.keys(icons).length > 0) {
     cache = icons
     try {
-      writeFileSync(file(), JSON.stringify({ at: Date.now(), icons }))
+      await writeJsonAtomic(file(), { at: Date.now(), icons })
     } catch {
       // not critical
     }

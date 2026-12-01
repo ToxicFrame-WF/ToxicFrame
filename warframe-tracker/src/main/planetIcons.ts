@@ -1,6 +1,4 @@
-import { app, net } from 'electron'
-import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 
 // Wiki page whose main picture is used for each planet icon.
 const PAGES: Record<string, string> = {
@@ -24,12 +22,12 @@ const FILES: Record<string, string> = {
   vitus: 'VitusEssence.png'
 }
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
-const file = (): string => join(app.getPath('userData'), 'planet-icons.json')
+const file = (): string => platform().dataPath('planet-icons.json')
 let cache: Record<string, string> | null = null
 
 async function get(url: string): Promise<Response | null> {
   try {
-    const res = await net.fetch(url, {
+    const res = await platform().fetch(url, {
       headers: { 'User-Agent': 'ToxicFrame/0.1 (personal hobby tracker)' }
     })
     return res.ok ? res : null
@@ -71,11 +69,12 @@ export async function getPlanetIcons(): Promise<Record<string, string>> {
   if (!cache) {
     let planets: Record<string, string> = {}
     try {
-      const saved = JSON.parse(readFileSync(file(), 'utf8')) as {
-        at: number
-        icons: Record<string, string>
-      }
-      if (Date.now() - saved.at < MAX_AGE_MS && Object.keys(PAGES).every((k) => saved.icons[k])) {
+      const saved = await readJson<{ at: number; icons: Record<string, string> }>(file())
+      if (
+        saved &&
+        Date.now() - saved.at < MAX_AGE_MS &&
+        Object.keys(PAGES).every((k) => saved.icons[k])
+      ) {
         planets = saved.icons
       }
     } catch {
@@ -92,7 +91,7 @@ export async function getPlanetIcons(): Promise<Record<string, string>> {
       console.log('Planet icons found:', planets)
       if (Object.keys(planets).length) {
         try {
-          writeFileSync(file(), JSON.stringify({ at: Date.now(), icons: planets }))
+          await writeJsonAtomic(file(), { at: Date.now(), icons: planets })
         } catch {
           // not critical
         }

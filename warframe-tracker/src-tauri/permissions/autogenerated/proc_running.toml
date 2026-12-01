@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-proc-running"
+description = "Enables the proc_running command without any pre-configured scope."
+commands.allow = ["proc_running"]
+
+[[permission]]
+identifier = "deny-proc-running"
+description = "Denies the proc_running command without any pre-configured scope."
+commands.deny = ["proc_running"]

@@ -8,7 +8,7 @@ import MarketPresence from './MarketPresence'
 import { useEffect } from 'react'
 import { usePersisted } from '../hooks/usePersisted'
 
-// Night City navigation: the sidebar becomes two tab rows across the top, like a game menu.
+// Neo-Toxik navigation: the sidebar becomes two tab rows across the top, like a game menu.
 // Row 1 = groups, row 2 = the pages of the active group. Active entries are cyan and underlined.
 const flat = (items: NavItem[]): NavItem[] => items.flatMap((i) => (i.children ? i.children : [i]))
 
@@ -117,7 +117,7 @@ export default function TopNav({
       </div>
       {/* right side: market | platinum | settings + window buttons, split by fine red dividers */}
       <div className="flex items-center justify-end gap-4">
-        <MarketPresence onLink={onOpenSettings} />
+        <MarketPresence />
         <span className="contents max-[1400px]:hidden">
           <Divider />
         </span>
@@ -149,7 +149,7 @@ const Divider = (): React.JSX.Element => (
   <span className="h-6 w-px shrink-0 bg-[#ff4d5a]/35" aria-hidden />
 )
 
-// Night City page header, shown above every page: group in red, page in cyan, a fine red rule.
+// Neo-Toxik page header, shown above every page: group in red, page in cyan, a fine red rule.
 // The pages' own titles are hidden in this mode (main.css), so each screen reads like the
 // inventory terminal.
 export function ScreenHeader({

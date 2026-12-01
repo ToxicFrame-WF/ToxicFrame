@@ -1,4 +1,4 @@
-import { net } from 'electron'
+import { platform } from './platform/platform'
 import { acquisitionText } from './wikiText'
 
 // "How to obtain" text for an item: the Acquisition section of its wiki.warframe.com page, turned
@@ -23,7 +23,7 @@ export function wikiAcquisition(item: string): Promise<string | null> {
 // throws on network errors; null = the page has no acquisition text
 async function load(item: string): Promise<string | null> {
   const page = encodeURIComponent(item.replace(/ /g, '_'))
-  const res = await net.fetch(
+  const res = await platform().fetch(
     `https://wiki.warframe.com/api.php?action=parse&format=json&page=${page}&prop=text&redirects=1&disabletoc=1`,
     { headers: { 'User-Agent': 'ToxicFrame/0.1' } }
   )

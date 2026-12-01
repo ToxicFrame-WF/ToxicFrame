@@ -2,14 +2,11 @@
 // moment AlecaFrame updates. The game writes "ExitState: Loading" when a load completes; we read
 // only newly-appended bytes, never the whole file, and debounce so one load triggers one refresh.
 
-import { closeSync, existsSync, openSync, readFileSync, readSync, fstatSync } from 'fs'
-import { readFully } from './readFully'
-import { homedir } from 'os'
-import { join } from 'path'
+import { platform } from './platform/platform'
 import { chatPlayerFromLine } from './chatParse'
 import { arbiAbandon, arbiLine, arbiReplay, arbiReset } from './arbiTracker'
 import { gameEventFromLine, type GameEvent } from './gameEvents'
-import { isWarframeForeground, isWarframeRunning } from './foreground'
+import { isWarframeRunning } from './gameProcess'
 import { getNotifyConfig, notify } from './notify'
 import { NEW_SCAN, scanTrades, type LoggedTrade, type ScanState } from './tradeParse'
 
@@ -20,29 +17,13 @@ const DEBOUNCE_MS = 3000
 const MIN_GAP_MS = 20_000 // never auto-refresh more often than this
 const POLL_MS = 500 // a size check; the overlays must react quickly
 
-// Linux: Warframe runs in a Proton prefix inside whichever Steam library holds the game.
-function linuxLogPath(): string | null {
-  const rel = join(
-    'steamapps/compatdata/230410/pfx/drive_c/users/steamuser/AppData/Local/Warframe/EE.log'
-  )
-  const roots = [join(homedir(), '.local/share/Steam'), join(homedir(), '.steam/steam')]
-  for (const root of [...roots]) {
-    try {
-      const vdf = readFileSync(join(root, 'steamapps/libraryfolders.vdf'), 'utf8')
-      for (const m of vdf.matchAll(/"path"\s+"([^"]+)"/g)) roots.push(m[1].replace(/\\/g, '/'))
-    } catch {
-      /* no such Steam root */
-    }
-  }
-  return roots.map((r) => join(r, rel)).find((p) => existsSync(p)) ?? null
+// Who answers "is Warframe in front"; Electron sets the OCR-based check (Tauri: unset, area 5.8).
+let foreground: () => Promise<boolean> = async () => false
+export const setForegroundCheck = (fn: () => Promise<boolean>): void => {
+  foreground = fn
 }
 
-function logPath(): string | null {
-  if (process.platform === 'linux') return linuxLogPath()
-  const local = process.env.LOCALAPPDATA
-  if (!local) return null
-  return join(local, 'Warframe', 'EE.log')
-}
+const MAX_CHUNK = 16 * 1024 * 1024
 
 let position = 0
 let fileId = '' // inode + creation time of the log we are reading
@@ -55,10 +36,11 @@ let onGameEvent: (e: GameEvent) => void = () => {}
 export const setGameEventHandler = (fn: (e: GameEvent) => void): void => {
   onGameEvent = fn
 }
-let partial = Buffer.alloc(0) // an unfinished last line, as bytes: a letter may be split across reads
+let partial = new Uint8Array(0) // an unfinished last line, as bytes: a letter may be split across reads
 let debounce: ReturnType<typeof setTimeout> | null = null
 let lastRun = 0
-let watched: string | null = null
+let watched = false
+let busy = false
 let timer: ReturnType<typeof setInterval> | undefined
 
 // What the log tells us about the game, shown in the sidebar profile.
@@ -77,7 +59,7 @@ async function noteChat(player: string): Promise<void> {
   if (now - (chatSeen.get(player) ?? 0) < CHAT_DEDUPE_MS) return
   chatSeen.set(player, now)
   const cfg = getNotifyConfig()
-  if (cfg.chatOnlyBackground && (await isWarframeForeground())) return
+  if (cfg.chatOnlyBackground && (await foreground())) return
   notify({
     kind: 'chat',
     title: 'New in-game message',
@@ -96,50 +78,35 @@ function noteLogin(text: string): boolean {
   return true
 }
 
-function handleSize(path: string): number {
-  const fd = openSync(path, 'r')
-  try {
-    return fstatSync(fd).size
-  } finally {
-    closeSync(fd)
-  }
-}
-
 const REPLAY_BYTES = 4 * 1024 * 1024
+const utf8 = new TextDecoder()
 
 // Reads bytes appended since the last check: notes a login and reports whether a load completed.
-function readNew(path: string, onInfo: () => void): boolean {
-  // the size comes from an open handle: the path's size can lag while the game keeps the log open
-  let read: number
-  let buf: Buffer
+async function readNew(onInfo: () => void): Promise<boolean> {
+  let r
   try {
-    const fd = openSync(path, 'r')
-    try {
-      const st = fstatSync(fd)
-      const size = st.size
-      // a restarted game makes a new file, which can already be longer than our old position
-      const id = `${st.ino}:${st.birthtimeMs}`
-      if (size < position || (fileId && id !== fileId)) {
-        position = 0
-        partial = Buffer.alloc(0)
-        tradeScan = NEW_SCAN
-        arbiReset()
-      }
-      fileId = id
-      if (size === position) return false
-      buf = Buffer.alloc(size - position)
-      read = readSync(fd, buf, 0, buf.length, position)
-    } finally {
-      closeSync(fd)
-    }
+    r = await platform().readGameLog(position, MAX_CHUNK)
   } catch {
     return false
   }
-  position += read
-  const all = Buffer.concat([partial, buf.subarray(0, read)])
+  if (!r) return false
+  // a restarted game makes a new file, which can already be longer than our old position
+  if (r.size < position || (fileId && r.id && r.id !== fileId)) {
+    position = 0
+    partial = new Uint8Array(0)
+    tradeScan = NEW_SCAN
+    arbiReset()
+    return false // the new file is read from its start on the next poll
+  }
+  if (r.id) fileId = r.id
+  if (!r.bytes.length) return false
+  position += r.bytes.length
+  const all = new Uint8Array(partial.length + r.bytes.length)
+  all.set(partial)
+  all.set(r.bytes, partial.length)
   const cut = all.lastIndexOf(0x0a) + 1 // decode whole lines only
-  partial = Buffer.from(all.subarray(cut))
-  const text = all.toString('utf8', 0, cut)
+  partial = all.slice(cut)
+  const text = utf8.decode(all.subarray(0, cut))
   const scan = scanTrades(text, tradeScan)
   tradeScan = scan.state
   for (const t of scan.done) onTrade(t)
@@ -156,29 +123,29 @@ function readNew(path: string, onInfo: () => void): boolean {
   return loaded
 }
 
-export function startInventoryAutoRefresh(
+export async function startInventoryAutoRefresh(
   onLoadComplete: () => void,
   onInfo: () => void = () => {}
-): void {
-  const path = logPath()
-  if (!path || watched) return
+): Promise<void> {
+  if (watched) return
+  watched = true
 
   // Start at the current end of the file so old lines don't trigger a refresh on launch.
   // The account name is logged once at login, so read it from what is already in the log.
   try {
-    position = existsSync(path) ? handleSize(path) : 0
-    partial = Buffer.alloc(0)
-    if (position) {
+    const end = await platform().readGameLog(0, 0)
+    position = end?.size ?? 0
+    partial = new Uint8Array(0)
+    fileId = end?.id ?? ''
+    if (end && position) {
       // the login line is near the start; the whole log can be tens of MB
-      const fd = openSync(path, 'r')
-      try {
-        const head = Buffer.alloc(Math.min(position, 512 * 1024))
-        noteLogin(head.toString('utf8', 0, readSync(fd, head, 0, head.length, 0)))
-        // only the tail: a run in progress is recent, and the log can be tens of MB
-        const from = Math.max(0, position - REPLAY_BYTES)
-        const tail = Buffer.alloc(position - from)
-        const got = readFully(fd, tail, from)
-        let text = tail.toString('utf8', 0, got)
+      const head = await platform().readGameLog(0, Math.min(position, 512 * 1024))
+      if (head) noteLogin(utf8.decode(head.bytes))
+      // only the tail: a run in progress is recent, and the log can be tens of MB
+      const from = Math.max(0, position - REPLAY_BYTES)
+      const tail = await platform().readGameLog(from, position - from)
+      if (tail) {
+        let text = utf8.decode(tail.bytes)
         if (from > 0) text = text.slice(text.indexOf('\n') + 1) // the first line is cut
         const open = arbiReplay(text)
         if (open)
@@ -186,8 +153,6 @@ export function startInventoryAutoRefresh(
             (up) => (up ? undefined : arbiAbandon(open)),
             () => {}
           )
-      } finally {
-        closeSync(fd)
       }
     }
   } catch {
@@ -196,23 +161,28 @@ export function startInventoryAutoRefresh(
 
   // a plain timer, not watchFile: that relies on the path's size/mtime, which can lag on Windows
   timer = setInterval(() => {
-    if (!readNew(path, onInfo)) return
-    if (debounce) clearTimeout(debounce)
-    // too soon after the last refresh: delay it until the gap is up instead of dropping it
-    const wait = Math.max(DEBOUNCE_MS, lastRun + MIN_GAP_MS - Date.now())
-    debounce = setTimeout(() => {
-      debounce = null
-      lastRun = Date.now()
-      onLoadComplete()
-    }, wait)
+    if (busy) return
+    busy = true
+    void readNew(onInfo)
+      .then((loaded) => {
+        if (!loaded) return
+        if (debounce) clearTimeout(debounce)
+        // too soon after the last refresh: delay it until the gap is up instead of dropping it
+        const wait = Math.max(DEBOUNCE_MS, lastRun + MIN_GAP_MS - Date.now())
+        debounce = setTimeout(() => {
+          debounce = null
+          lastRun = Date.now()
+          onLoadComplete()
+        }, wait)
+      })
+      .finally(() => (busy = false))
   }, POLL_MS)
-  watched = path
 }
 
 export function stopInventoryAutoRefresh(): void {
   if (timer) clearInterval(timer)
   timer = undefined
-  watched = null
+  watched = false
   if (debounce) {
     clearTimeout(debounce)
     debounce = null

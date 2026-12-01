@@ -15,3 +15,14 @@ scan_results.txt
 
 # real game screenshot with other players' names
 warframe-tracker/tests/fixtures/reward-screen-*.png
+
+# Tauri spike build output
+.scratch/tauri/spike/src-tauri/target/
+.scratch/tauri/spike/src-tauri/gen/
+.scratch/tauri/spike/node_modules/
+# Tauri spike: snapshot of the real Stats page (trade partners, personal data); repo goes public on release
+.scratch/tauri/nc-snapshot/
+.scratch/tauri/spike/ui/nc-stats.html
+.scratch/tauri/spike/selftest.json
+warframe-tracker/src-tauri/target/
+warframe-tracker/src-tauri/gen/

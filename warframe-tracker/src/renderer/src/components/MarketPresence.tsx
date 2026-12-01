@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePersisted } from '../hooks/usePersisted'
 import { useSettings } from '../settings'
+import WfmLogin from './WfmLogin'
 
 // Top-bar warframe.market status: a small diamond in the status colour that opens a panel with
 // the status (Invisible / Online / In game), Auto and your chats. Without a linked account it
@@ -12,12 +13,9 @@ const OPTIONS: [WfmPresence, string, string][] = [
 ]
 const MESSAGES_URL = 'https://warframe.market/im/chats' // your chats on warframe.market
 
-export default function MarketPresence({
-  onLink
-}: {
-  onLink: () => void // opens Settings, where the account is linked
-}): React.JSX.Element {
+export default function MarketPresence(): React.JSX.Element {
   const [linked, setLinked] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
   const [picked, setPicked] = usePersisted<WfmPresence | null>('wfm.presence', null)
   const [live, setLive] = useState<WfmPresence | null>(null)
   // Auto: "in game" while Warframe runs, your pick otherwise (checked in the main process)
@@ -53,13 +51,24 @@ export default function MarketPresence({
 
   if (!linked)
     return (
-      <button
-        onClick={onLink}
-        title="Link your warframe.market account to set your status"
-        className="rounded-lg border border-slate-600 px-2 py-1 text-xs [-webkit-app-region:no-drag] hover:bg-slate-800"
-      >
-        Link warframe.market
-      </button>
+      <>
+        <button
+          onClick={() => setSigningIn(true)}
+          title="Link your warframe.market account to set your status"
+          className="rounded-lg border border-slate-600 px-2 py-1 text-xs [-webkit-app-region:no-drag] hover:bg-slate-800"
+        >
+          Link warframe.market
+        </button>
+        {signingIn && (
+          <WfmLogin
+            onClose={() => setSigningIn(false)}
+            onLinked={() => {
+              setSigningIn(false)
+              setLinked(true)
+            }}
+          />
+        )}
+      </>
     )
   const shown = live ?? picked ?? 'invisible'
   const opt = OPTIONS.find((o) => o[0] === shown) ?? OPTIONS[0]

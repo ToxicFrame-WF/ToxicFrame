@@ -387,7 +387,7 @@ function Group({
               </span>
               <span
                 className="block truncate text-[11px] text-slate-400"
-                // inline, to beat the Night City rule that capitalises small text in cards
+                // inline, to beat the Neo-Toxik rule that capitalises small text in cards
                 style={{ textTransform: 'none', letterSpacing: 'normal' }}
               >
                 {title(r.tag, r.rank) ? `${title(r.tag, r.rank)} · ` : ''}

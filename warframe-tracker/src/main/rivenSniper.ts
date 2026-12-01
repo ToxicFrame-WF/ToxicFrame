@@ -1,6 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
-import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform } from './platform/platform'
 import { getNotifyConfig, notify, setNotifyConfig, validWebhook } from './notify'
 import { searchAuctions, type Listing } from './rivenSearch'
 import type { Filter } from '../renderer/src/rivenFilter'
@@ -35,61 +33,71 @@ interface Saved {
 const MAX_SEEN = 2000
 const MAX_PER_POLL = 5
 let state: Saved | null = null
-const file = (): string => join(app.getPath('userData'), 'riven-sniper.json')
+let loading: Promise<Saved> | null = null
+const file = (): string => platform().dataPath('riven-sniper.json')
 
-function load(): Saved {
-  if (state) return state
+async function backup(text: string): Promise<void> {
   try {
-    const { state: m, changed } = migratePlans(JSON.parse(readFileSync(file(), 'utf8')))
-    state = m as unknown as Saved
-    if (changed) {
-      try {
-        copyFileSync(file(), `${file()}.bak`) // alerts became plans: keep the old file
-      } catch (e) {
-        console.warn('sniper backup failed:', e)
-      }
-      save()
-    }
+    await platform().writeTextAtomic(`${file()}.bak`, text)
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+    console.warn('sniper backup failed:', e)
+  }
+}
+
+// Loads once; every caller awaits it so no save can run before the saved file was read.
+function load(): Promise<Saved> {
+  return (loading ??= (async () => {
+    let text: string | null = null
+    try {
+      text = await platform().readText(file())
+    } catch (e) {
+      console.warn('sniper file unreadable:', e)
+    }
+    const s: Saved = { alerts: [], seen: [], webhook: '', v: 2 }
+    state = s
+    if (text !== null) {
       try {
-        copyFileSync(file(), `${file()}.bak`) // unreadable/corrupt: keep it before the next save overwrites
-      } catch (e2) {
-        console.warn('sniper backup failed:', e2)
+        const { state: m, changed } = migratePlans(JSON.parse(text))
+        state = m as unknown as Saved
+        if (changed) await backup(text) // alerts became plans: keep the old file
+      } catch {
+        await backup(text) // corrupt: keep it before the next save overwrites
+        state = s
       }
     }
-    state = { alerts: [], seen: [], webhook: '', v: 2 }
-  }
-  // the sniper used to have its own webhook; it now goes through Settings > Notifications
-  if (state.webhook) {
-    if (!validWebhook(getNotifyConfig().webhook) && validWebhook(state.webhook))
-      setNotifyConfig({ webhook: state.webhook, routes: { sniper: { discord: true } } })
-    state.webhook = ''
+    // the sniper used to have its own webhook; it now goes through Settings > Notifications
+    if (state.webhook) {
+      if (!validWebhook(getNotifyConfig().webhook) && validWebhook(state.webhook))
+        setNotifyConfig({ webhook: state.webhook, routes: { sniper: { discord: true } } })
+      state.webhook = ''
+    }
     save()
-  }
-  return state
+    return state
+  })())
 }
+let writing: Promise<void> = Promise.resolve()
 function save(): void {
-  try {
-    writeFileSync(`${file()}.tmp`, JSON.stringify(state))
-    renameSync(`${file()}.tmp`, file())
-  } catch (e) {
-    console.warn('sniper not saved:', e)
-  }
+  const text = JSON.stringify(state)
+  writing = writing
+    .then(() => platform().writeTextAtomic(file(), text))
+    .catch((e) => console.warn('sniper not saved:', e))
 }
 
-type PlanPatch = Partial<Pick<Alert, 'paused' | 'minDeal' | 'use' | 'negs' | 'minRoll' | 'filter'>>
+export type PlanPatch = Partial<
+  Pick<Alert, 'paused' | 'minDeal' | 'use' | 'negs' | 'minRoll' | 'filter'>
+>
 
 // one rolling plan per weapon
-function setUse(a: Alert, on: boolean): void {
-  if (on) for (const x of load().alerts) if (x.slug === a.slug) x.use = false
+function setUse(s: Saved, a: Alert, on: boolean): void {
+  if (on) for (const x of s.alerts) if (x.slug === a.slug) x.use = false
   a.use = on
 }
+// sync for the overlay: undefined until the sniper file has loaded (startSniper loads it at launch)
 export const rollingPlan = (slug: string): Alert | undefined =>
-  load().alerts.find((x) => x.slug === slug && x.use)
+  state?.alerts.find((x) => x.slug === slug && x.use)
 
 async function pollOne(): Promise<void> {
-  const s = load()
+  const s = await load()
   const due = s.alerts.filter((a) => !a.paused && Date.now() - (a.lastPoll ?? 0) >= 60_000)
   if (!due.length) return
   const slug = due.sort((a, b) => (a.lastPoll ?? 0) - (b.lastPoll ?? 0))[0].slug
@@ -124,11 +132,8 @@ async function pollOne(): Promise<void> {
         body: text,
         discord: `**Riven sniper: ${a.name}**\n${text}\n${h.url}`,
         onClick: () => {
-          const w = BrowserWindow.getAllWindows()[0]
-          if (!w) return
-          if (w.isMinimized()) w.restore()
-          w.focus()
-          w.webContents.send('nav:page', 'rivens-sniper')
+          platform().focusMain()
+          platform().emit('nav:page', 'rivens-sniper')
         }
       })
     }
@@ -147,51 +152,55 @@ export function startSniper(): void {
       .catch((e) => console.warn('sniper poll failed:', e))
       .finally(() => (busy = false))
   }, 10_000)
-  ipcMain.handle('sniper:list', () => {
-    return { alerts: load().alerts }
-  })
-  ipcMain.handle(
-    'sniper:add',
-    (
-      _e,
-      a: Pick<Alert, 'name' | 'slug' | 'filter' | 'minDeal'> &
-        Partial<Pick<Alert, 'negs' | 'minRoll' | 'use'>>
-    ) => {
-      if (!/^[a-z0-9_]+$/.test(String(a?.slug)) || !a.filter) return false
-      load().alerts.push({
-        id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-        name: String(a.name).slice(0, 80),
-        slug: a.slug,
-        filter: a.filter,
-        minDeal: Number(a.minDeal) > 0 ? Number(a.minDeal) : undefined,
-        negs: Array.isArray(a.negs) ? a.negs.map(String) : [],
-        minRoll: Number(a.minRoll) > 0 ? Number(a.minRoll) : undefined,
-        use: false,
-        paused: false,
-        seeded: false
-      })
-      if (a.use) setUse(load().alerts[load().alerts.length - 1], true)
-      save()
-      return true
-    }
-  )
-  ipcMain.handle('sniper:update', (_e, id: string, p: PlanPatch) => {
-    const a = load().alerts.find((x) => x.id === id)
-    if (!a) return
-    if (typeof p.paused === 'boolean') a.paused = p.paused
-    if (typeof p.use === 'boolean') setUse(a, p.use)
-    if (Array.isArray(p.negs)) a.negs = p.negs.map(String)
-    if (p.minRoll !== undefined) a.minRoll = Number(p.minRoll) > 0 ? Number(p.minRoll) : undefined
-    if (p.filter) {
-      a.filter = p.filter
-      a.seeded = false // a changed filter would otherwise announce everything already listed
-    }
-    if (p.minDeal !== undefined) a.minDeal = Number(p.minDeal) > 0 ? Number(p.minDeal) : undefined
-    save()
-  })
-  ipcMain.handle('sniper:delete', (_e, id: string) => {
-    const s = load()
-    s.alerts = s.alerts.filter((x) => x.id !== id)
-    save()
-  })
+  void load() // so rollingPlan() works from the start
+}
+
+export async function sniperList(): Promise<{ alerts: Alert[] }> {
+  return { alerts: (await load()).alerts }
+}
+
+export async function sniperAdd(
+  a: Pick<Alert, 'name' | 'slug' | 'filter' | 'minDeal'> &
+    Partial<Pick<Alert, 'negs' | 'minRoll' | 'use'>>
+): Promise<boolean> {
+  if (!/^[a-z0-9_]+$/.test(String(a?.slug)) || !a.filter) return false
+  const s = await load()
+  const alert: Alert = {
+    id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+    name: String(a.name).slice(0, 80),
+    slug: a.slug,
+    filter: a.filter,
+    minDeal: Number(a.minDeal) > 0 ? Number(a.minDeal) : undefined,
+    negs: Array.isArray(a.negs) ? a.negs.map(String) : [],
+    minRoll: Number(a.minRoll) > 0 ? Number(a.minRoll) : undefined,
+    use: false,
+    paused: false,
+    seeded: false
+  }
+  s.alerts.push(alert)
+  if (a.use) setUse(s, alert, true)
+  save()
+  return true
+}
+
+export async function sniperUpdate(id: string, p: PlanPatch): Promise<void> {
+  const s = await load()
+  const a = s.alerts.find((x) => x.id === id)
+  if (!a) return
+  if (typeof p.paused === 'boolean') a.paused = p.paused
+  if (typeof p.use === 'boolean') setUse(s, a, p.use)
+  if (Array.isArray(p.negs)) a.negs = p.negs.map(String)
+  if (p.minRoll !== undefined) a.minRoll = Number(p.minRoll) > 0 ? Number(p.minRoll) : undefined
+  if (p.filter) {
+    a.filter = p.filter
+    a.seeded = false // a changed filter would otherwise announce everything already listed
+  }
+  if (p.minDeal !== undefined) a.minDeal = Number(p.minDeal) > 0 ? Number(p.minDeal) : undefined
+  save()
+}
+
+export async function sniperDelete(id: string): Promise<void> {
+  const s = await load()
+  s.alerts = s.alerts.filter((x) => x.id !== id)
+  save()
 }

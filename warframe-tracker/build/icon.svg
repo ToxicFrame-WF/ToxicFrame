@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- colours from the Night City theme as rendered in the app -->
+  <!-- colours from the Neo-Toxik theme as rendered in the app -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#4d0f24"/>
@@ -15,7 +15,7 @@
       <feGaussianBlur stdDeviation="22"/>
     </filter>
   </defs>
-  <!-- frame: panel gradient and border sampled from the running app (Night City) -->
+  <!-- frame: panel gradient and border sampled from the running app (Neo-Toxik) -->
   <path d="M200 40 H984 V824 L824 984 H40 V200 Z" fill="url(#bg)" stroke="#a63a45" stroke-width="32" stroke-linejoin="miter"/>
   <!-- corner accents -->
   <rect x="704" y="104" width="200" height="24" fill="#ff6b5a"/>

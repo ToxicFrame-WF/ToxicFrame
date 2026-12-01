@@ -1,7 +1,8 @@
-import { app } from 'electron'
-import { join } from 'path'
-import { readFileSync } from 'fs'
+import { platform, readJson } from './platform/platform'
 import { derived, readExport } from './browseExports'
+import { peekWikiData } from './wikiData'
+import { peekDeExport } from './deExport'
+import { dePicture } from './deExportParse'
 
 // Item pictures from browse.wf (credit: https://browse.wf). Every item in the game's export files
 // has an `icon` path; https://browse.wf + that path is the picture. One map game path -> icon path,
@@ -26,7 +27,7 @@ const FILES = [
   'ExportAbilities'
 ]
 const MAP_FILE = 'browse-icons-2.json' // built by derived(): { key, data }
-const file = (): string => join(app.getPath('userData'), MAP_FILE)
+const file = (): string => platform().dataPath(MAP_FILE)
 
 let icons: Record<string, string> | null = null
 let refreshing: Promise<void> | null = null
@@ -46,17 +47,18 @@ export function browseIcon(uniqueName?: string): string | undefined {
   return icon ? BASE + icon : undefined
 }
 
-// browse.wf picture when there is one, else the old @wfcd picture by file name.
-// shortcut: keeps the warframestat.us fallback until all item data comes from browse.wf.
-// The old picture host, as a backup: browse.wf lacks files for some brand-new items (404).
-export const cdnImage = (imageName?: string): string | undefined =>
-  imageName ? `https://cdn.warframestat.us/img/${imageName}` : undefined
+// Picture URL for an item by game path: browse.wf, else DE's own (browse.wf's files lag behind
+// the game, e.g. Steflos Prime parts), else the wiki's, else undefined.
+export function imageFor(uniqueName: string | undefined): string | undefined {
+  return browseIcon(uniqueName) ?? fallbackImage(uniqueName)
+}
 
-export function imageFor(uniqueName: string | undefined, imageName?: string): string | undefined {
-  return (
-    browseIcon(uniqueName) ??
-    (imageName ? `https://cdn.warframestat.us/img/${imageName}` : undefined)
-  )
+// The picture to try when browse.wf's file fails to load (its map lists Haalvu, but the file 404s).
+export function fallbackImage(uniqueName: string | undefined): string | undefined {
+  if (!uniqueName) return undefined
+  const p = plain(uniqueName)
+  const w = peekWikiData()
+  return dePicture(peekDeExport()?.pictures[p]) ?? w?.weapons[p]?.image ?? w?.frames[p]?.image
 }
 
 export const allBrowseIcons = (): Record<string, string> => {
@@ -64,15 +66,31 @@ export const allBrowseIcons = (): Record<string, string> => {
   return icons ?? {}
 }
 
-function loadSaved(): void {
-  // the map as last built, used at once; the shared export files are checked behind it
-  try {
-    icons = (JSON.parse(readFileSync(file(), 'utf8')) as { data: Record<string, string> }).data
-  } catch {
-    icons = {}
-  }
-  void refreshBrowseIcons()
+let savedLoading: Promise<void> | null = null
+// Resolves once the saved map is in memory (the refresh against the export files runs behind it).
+export function loadBrowseIcons(): Promise<void> {
+  // the map as last built, used as soon as the file is read (getters are empty until then and
+  // the updated hooks fire); the shared export files are checked behind it
+  if (savedLoading) return savedLoading
+  let fileRead!: () => void
+  savedLoading = new Promise<void>((r) => (fileRead = r))
+  void (async () => {
+    let saved: Record<string, string> = {}
+    try {
+      saved = (await readJson<{ data: Record<string, string> }>(file()))?.data ?? {}
+    } catch {
+      // unreadable: rebuilt below
+    }
+    if (!icons) {
+      icons = saved
+      if (Object.keys(saved).length) for (const fn of updatedHooks) fn()
+    }
+    fileRead()
+    await refreshBrowseIcons()
+  })()
+  return savedLoading
 }
+const loadSaved = (): void => void loadBrowseIcons()
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function refreshBrowseIcons(): Promise<void> {

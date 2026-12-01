@@ -9,9 +9,9 @@ export interface ExportMeta {
 export type Fetched = { notModified: true } | { text: string; etag: string | null }
 export interface ExportDeps {
   fetch: (name: string, etag?: string) => Promise<Fetched> // throws on failure
-  readMeta: (name: string) => ExportMeta | null
-  readText: (name: string) => string // the raw file, throws when missing
-  write: (name: string, text: string | null, meta: ExportMeta) => void // null text = keep the file
+  readMeta: (name: string) => ExportMeta | null | Promise<ExportMeta | null>
+  readText: (name: string) => string | Promise<string> // the raw file, throws when missing
+  write: (name: string, text: string | null, meta: ExportMeta) => void | Promise<void> // null text = keep the file
   now?: () => number
   maxAge?: number
   backoff?: number
@@ -34,13 +34,13 @@ export function createExportStore(d: ExportDeps): {
     try {
       const got = await d.fetch(name, meta?.version)
       if ('notModified' in got && meta) {
-        d.write(name, null, { at: now(), version: meta.version })
+        await d.write(name, null, { at: now(), version: meta.version })
         return meta.version
       }
       if ('notModified' in got) throw new Error(`${name}: 304 without a saved copy`)
       if (!got.text.trimStart().startsWith('{')) throw new Error(`${name}: not JSON`)
       const version = got.etag ?? String(now())
-      d.write(name, got.text, { at: now(), version })
+      await d.write(name, got.text, { at: now(), version })
       return version
     } catch (e) {
       failedAt.set(name, now())
@@ -52,8 +52,8 @@ export function createExportStore(d: ExportDeps): {
     }
   }
 
-  const ensure = (name: string): Promise<string> => {
-    const meta = d.readMeta(name)
+  const ensure = async (name: string): Promise<string> => {
+    const meta = await d.readMeta(name)
     if (meta && now() - meta.at < maxAge) return Promise.resolve(meta.version)
     const running = inflight.get(name)
     if (running) return running
@@ -71,7 +71,7 @@ export function createExportStore(d: ExportDeps): {
     ensure,
     read: async (name) => {
       await ensure(name)
-      return JSON.parse(d.readText(name))
+      return JSON.parse(await d.readText(name))
     }
   }
 }

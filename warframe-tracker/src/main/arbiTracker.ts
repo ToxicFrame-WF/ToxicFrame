@@ -1,7 +1,5 @@
 // Follows one Arbitration run from EE.log events, feeds the Live tab and saves a summary.
-import { BrowserWindow, app } from 'electron'
-import { join } from 'path'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 import { getPrefs } from './appPrefs'
 import { arbiEventFromLine, type ArbiEvent } from './arbiParse'
 import type { ArbiRun, ArbiState } from '../preload/index.d'
@@ -23,43 +21,36 @@ const wallAt = (t: number): number =>
   replayEnd === null ? Date.now() : Date.now() - (replayEnd - t) * 1000
 
 const MAX_RUNS = 500 // the newest ones; older history is dropped
-const runsFile = (): string => join(app.getPath('userData'), 'arbiRuns.json')
+const runsFile = (): string => platform().dataPath('arbiRuns.json')
 // throws when the file is there but unreadable or broken, so saveRun never writes over it
-function readRuns(): ArbiRun[] {
-  let text: string
-  try {
-    text = readFileSync(runsFile(), 'utf8')
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw e
-  }
-  const runs = JSON.parse(text)
+async function readRuns(): Promise<ArbiRun[]> {
+  const runs = await readJson<unknown>(runsFile())
+  if (runs === null) return []
   if (!Array.isArray(runs)) throw new Error('arbiRuns.json is not a list')
   return runs
 }
-export function getArbiRuns(): ArbiRun[] {
+export async function getArbiRuns(): Promise<ArbiRun[]> {
   try {
-    return readRuns()
+    return await readRuns()
   } catch {
     return []
   }
 }
+let saving: Promise<void> = Promise.resolve() // one save at a time: each reads, then rewrites the list
+/** Resolves when every queued save has been written (tests). */
+export const arbiSaved = (): Promise<void> => saving
 function saveRun(r: ArbiRun): void {
-  try {
-    writeFileSync(runsFile() + '.tmp', JSON.stringify([r, ...readRuns()].slice(0, MAX_RUNS)))
-    renameSync(runsFile() + '.tmp', runsFile())
-  } catch (e) {
-    console.warn('arbitration run not saved:', e) // the old history stays as it was
-  }
+  saving = saving
+    .then(async () => writeJsonAtomic(runsFile(), [r, ...(await readRuns())].slice(0, MAX_RUNS)))
+    .catch((e) => console.warn('arbitration run not saved:', e)) // the old history stays as it was
+    .then(() => platform().emit('arbi:runs'))
 }
 
 export const getArbiState = (): ArbiState => state
 
 function push(): void {
-  for (const w of BrowserWindow.getAllWindows()) {
-    w.webContents.send('arbi:state', state)
-    w.webContents.send('arbi:runs')
-  }
+  platform().emit('arbi:state', state)
+  platform().emit('arbi:runs')
 }
 
 function finish(completed: boolean, endSec: number): void {
@@ -101,8 +92,7 @@ export function onArbiEvent(e: ArbiEvent): void {
         vitus: 0
       }
     }
-    if (replayEnd === null && getPrefs().autoOpenArbi)
-      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('arbi:show')
+    if (replayEnd === null && getPrefs().autoOpenArbi) platform().emit('arbi:show')
     push()
   } else if (state.phase !== 'recording' || !run) return
   else if (e.type === 'mode') {

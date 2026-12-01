@@ -25,7 +25,7 @@ const USUAL = '#cbd5e1' // slate-300: your usual, quieter than this run
 const DRONE_WARN_SEC = 45
 const DRONE_BAD_SEC = 90
 
-// the box inside each NcCard: framed in the plain theme, Night City swaps it for the card's own frame
+// the box inside each NcCard: framed in the plain theme, Neo-Toxik swaps it for the card's own frame
 const BOX = 'relative h-full overflow-hidden rounded-xl border border-slate-700 bg-slate-800/50 p-4'
 
 function Tile({
@@ -402,13 +402,13 @@ export function ArbiRunView({
 
   return (
     <div className="space-y-4 p-5 text-slate-100">
-      {/* not a <header>: Night City paints every header like the app bar */}
+      {/* not a <header>: Neo-Toxik paints every header like the app bar */}
       <div className="flex items-end justify-between gap-3">
         <div>
           <p className="text-sm text-teal-300">
             Arbitration · {modeLabel(run.mode)} · {run.role === 'host' ? 'Host' : 'Client'}
           </p>
-          {/* not an h1: Night City hides page titles */}
+          {/* not an h1: Neo-Toxik hides page titles */}
           <div className="text-3xl font-bold">{run.name}</div>
           {onBack && (
             <p className="mt-1 text-xs text-slate-400">

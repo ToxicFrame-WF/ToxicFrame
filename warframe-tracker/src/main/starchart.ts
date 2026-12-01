@@ -5,6 +5,7 @@
 // Steel Path. Junctions (nodeType 7) grant a flat amount each (their masteryExp is 0 in the export,
 // so we use the community-known 1000), on normal and again on Steel Path.
 
+import { platform, readJson } from './platform/platform'
 import { derived, readExport } from './browseExports'
 
 const JUNCTION_XP = 1000
@@ -38,8 +39,21 @@ function build(raw: Record<string, { nodeType?: number; masteryExp?: number }>):
   return { nodes, normalCount, normalXpTotal, junctionCount, junctionXpEach: JUNCTION_XP }
 }
 
+// Sync: the loaded data (getStarchartData fills it), else null.
+export function peekStarchart(): StarchartData | null {
+  return cache
+}
+
 export async function getStarchartData(): Promise<StarchartData | null> {
   if (cache) return cache
+  try {
+    // the copy derived() saved on disk, so the data is there even when a refresh fails
+    const d = (await readJson<{ data: StarchartData }>(platform().dataPath('starchart-2.json')))
+      ?.data
+    if ((d?.normalCount ?? 0) > 0) cache = d ?? null
+  } catch {
+    // unreadable: rebuilt below
+  }
   try {
     const data = await derived(
       'starchart-2.json',
@@ -49,6 +63,6 @@ export async function getStarchartData(): Promise<StarchartData | null> {
     )
     return data.normalCount > 0 ? (cache = data) : null
   } catch {
-    return null // offline with nothing saved: the page falls back to node counts
+    return cache // offline with nothing saved: null, the page falls back to node counts
   }
 }

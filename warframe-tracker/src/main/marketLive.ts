@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron'
+import { platform } from './platform/platform.ts'
 import { notify } from './notify'
 import { getMarketStats } from './marketScan'
 import { getItemOrders, getMyOrders } from './marketOrders'
@@ -121,8 +121,7 @@ async function publish(): Promise<void> {
       if ((items[s]?.vol7 ?? 0) >= FLIP_VOL)
         next[`flip:${s}`] = { kind: 'flip', slug: s, at: p.at, ...liveFlip(p, items[s].med7) }
     deals = next
-    for (const w of BrowserWindow.getAllWindows())
-      w.webContents.send('market:live', { deals, prices })
+    platform().emit('market:live', { deals, prices })
     await announce(next)
   } catch {
     // a closed window or missing data: the next publish tries again
@@ -151,11 +150,8 @@ async function announce(deals: Record<string, LiveDeal>): Promise<void> {
       fresh.slice(0, 3).map(line).join('\n') +
       (fresh.length > 3 ? `\n+${fresh.length - 3} more` : ''),
     onClick: () => {
-      const w = BrowserWindow.getAllWindows()[0]
-      if (!w) return
-      if (w.isMinimized()) w.restore()
-      w.focus()
-      w.webContents.send('nav:page', 'analytics-market')
+      platform().focusMain()
+      platform().emit('nav:page', 'analytics-market')
     }
   })
 }
@@ -200,11 +196,8 @@ export async function undercutRound(): Promise<void> {
         title: `${bySlug.get(o.itemId)!.name} undercut`,
         body: `${bySlug.get(o.itemId)!.name} undercut: someone sells at ${f.low}p, you're at ${o.platinum}p`,
         onClick: () => {
-          const w = BrowserWindow.getAllWindows()[0]
-          if (!w) return
-          if (w.isMinimized()) w.restore()
-          w.focus()
-          w.webContents.send('nav:page', 'market-orders')
+          platform().focusMain()
+          platform().emit('nav:page', 'market-orders')
         }
       })
     }

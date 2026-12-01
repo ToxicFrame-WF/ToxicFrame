@@ -1,6 +1,4 @@
-import { appendFileSync, existsSync, statSync, writeFileSync } from 'fs'
-import { join } from 'path'
-import { app, screen } from 'electron'
+import { platform, type Shot } from './platform/platform'
 import { loadRelics } from './gameData'
 import { getPrefs } from './appPrefs'
 import { getOverlayState, hideOverlay, placeOverlay, setOverlayData, showOverlay } from './overlay'
@@ -90,7 +88,7 @@ export async function watchScreen(): Promise<void> {
       if (was === 'picker') hideOverlay('recommend')
       if (was === 'riven') hideOverlay('riven')
       rivenOff = false
-      if (now) placeOverlay(area.display.bounds)
+      if (now) placeOverlay(area.display)
       if (now === 'picker' && prefs.overlayRecommend) showRecommend()
       if (now === 'rewards' && prefs.overlayRewards && getOverlayState().panel !== 'rewards')
         void showRewards(undefined, area)
@@ -116,17 +114,16 @@ export function showRecommend(): void {
 
 // Where the price boxes go, in the overlay window's CSS pixels: one under each card, as wide as
 // the card, below the squad's names; `scale` sizes the text like the game's UI.
-export function rewardLayout(
+export async function rewardLayout(
   count: number,
   area?: GameArea
-): {
+): Promise<{
   boxes: { x: number; w: number }[]
   top: number
   scale: number
-} {
-  const d = area?.display ?? screen.getPrimaryDisplay()
-  const sf = d.scaleFactor
-  const a = area ?? { x: 0, y: 0, w: d.size.width * sf, h: d.size.height * sf }
+}> {
+  const a = area ?? (await platform().locate(null))
+  const sf = a.display.scaleFactor
   const scale = (a.w / 2560) * (getPrefs().menuScale / 85)
   const boxes = rewardBoxes(a.w, a.h, getPrefs().menuScale, count)
   return {
@@ -139,7 +136,7 @@ export function rewardLayout(
 // Reads the reward cards off the screen and shows their value. The names come from the relic
 // drop tables, so a match is always a real reward with its market slug.
 let rewardsTimer: ReturnType<typeof setTimeout> | undefined
-export async function showRewards(image?: Electron.NativeImage, known?: GameArea): Promise<void> {
+export async function showRewards(image?: Shot, known?: GameArea): Promise<void> {
   if (!getPrefs().setupDone) return
   showOverlay('rewards', { reading: true })
   // the 15 s pick countdown is over by then, whether or not the log has said so yet
@@ -156,7 +153,7 @@ export async function showRewards(image?: Electron.NativeImage, known?: GameArea
   try {
     // a test screenshot stands for the whole main screen
     const area = known ?? (image ? undefined : await gameArea())
-    if (area) placeOverlay(area.display.bounds) // log-triggered: the game may be on another monitor
+    if (area) placeOverlay(area.display) // log-triggered: the game may be on another monitor
     const read = await readRewards({
       area,
       menuScale: getPrefs().menuScale,
@@ -172,19 +169,24 @@ export async function showRewards(image?: Electron.NativeImage, known?: GameArea
         slug: i.name ? slugs.get(i.name) : undefined,
         vaulted: !!i.name && !unvaulted.has(i.name)
       })),
-      layout: rewardLayout(read.count, area)
+      layout: await rewardLayout(read.count, area)
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.warn('reward read failed:', e)
-    const log = join(app.getPath('userData'), 'overlay-errors.log')
-    if (existsSync(log) && statSync(log).size > 1_000_000) writeFileSync(log, '') // keep it small
-    appendFileSync(
-      log,
-      `${new Date().toISOString()} reward read: ${e instanceof Error ? e.stack : msg}
-`
-    )
+    void logOverlayError(`reward read: ${e instanceof Error ? e.stack : msg}`)
     if (getOverlayState().panel === 'rewards') setOverlayData('rewards', { error: msg })
+  }
+}
+
+async function logOverlayError(text: string): Promise<void> {
+  try {
+    const path = platform().dataPath('overlay-errors.log')
+    let old = (await platform().readText(path)) ?? ''
+    if (old.length > 1_000_000) old = '' // keep it small
+    await platform().writeTextAtomic(path, `${old}${new Date().toISOString()} ${text}\n`)
+  } catch {
+    /* the log is a courtesy */
   }
 }
 
@@ -234,7 +236,7 @@ async function showRiven(known?: GameArea): Promise<void> {
     }
     if (getOverlayState().panel === 'riven') setOverlayData('riven', data)
     else {
-      placeOverlay(area.display.bounds)
+      placeOverlay(area.display)
       showOverlay('riven', data)
     }
   } catch (e) {

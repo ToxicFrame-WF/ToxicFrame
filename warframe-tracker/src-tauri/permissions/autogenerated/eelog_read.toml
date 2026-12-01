@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-eelog-read"
+description = "Enables the eelog_read command without any pre-configured scope."
+commands.allow = ["eelog_read"]
+
+[[permission]]
+identifier = "deny-eelog-read"
+description = "Denies the eelog_read command without any pre-configured scope."
+commands.deny = ["eelog_read"]

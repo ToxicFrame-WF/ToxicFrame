@@ -17,7 +17,7 @@ export function SearchBox({
   ariaLabel?: string
   title?: string // hover hint on the input
 }): React.JSX.Element {
-  // rounded-lg, not -xl: Night City turns every rounded-xl outside a card into a cut-corner panel
+  // rounded-lg, not -xl: Neo-Toxik turns every rounded-xl outside a card into a cut-corner panel
   return (
     <div
       className={`flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm ${className}`}

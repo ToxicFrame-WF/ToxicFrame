@@ -1,6 +1,5 @@
-import { net } from 'electron'
+import { platform } from './platform/platform'
 import { derived, readExport } from './browseExports'
-import { findItemImage, findItemName } from './gameData'
 import { shared } from './shared'
 import {
   buildWorldState,
@@ -69,7 +68,7 @@ async function buildNames(): Promise<Names> {
   const [types, challengeList, osdict] = await Promise.all([
     readExport('ExportMissionTypes').catch(() => ({})),
     readExport('ExportChallenges').catch(() => ({})),
-    net
+    platform()
       .fetch('https://oracle.browse.wf/dicts/en.json', { headers: UA })
       .then((r) => (r.ok ? r.json() : {}))
       .catch(() => ({}))
@@ -120,7 +119,7 @@ interface Oracle {
 let oracleCache: { at: number; data: Oracle } | null = null
 
 async function getJson(url: string): Promise<any> {
-  const res = await net.fetch(url, { headers: { Accept: 'application/json', ...UA } })
+  const res = await platform().fetch(url, { headers: { Accept: 'application/json', ...UA } })
   if (!res.ok) throw new Error(`${url} returned ${res.status}`)
   return res.json()
 }
@@ -136,7 +135,9 @@ async function fetchOracleOnce(
   const [bounty, invasions, incursions] = await Promise.allSettled([
     getJson(ORACLE + 'bounty-cycle'),
     getJson(ORACLE + 'invasions'),
-    net.fetch(INCURSIONS, { headers: UA }).then((r) => (r.ok ? r.text() : ''))
+    platform()
+      .fetch(INCURSIONS, { headers: UA })
+      .then((r) => (r.ok ? r.text() : ''))
   ])
   if (bounty.status === 'fulfilled' && bounty.value?.expiry) {
     const b = bounty.value
@@ -170,6 +171,17 @@ async function fetchOracleOnce(
   return data
 }
 
+// Reward names and pictures come from the item data; the host plugs it in at startup.
+// both builds call setWorldItemLookup at startup with gameData's lookups (index.ts, backend.ts)
+interface ItemLookup {
+  name: (path: string) => string | undefined
+  image: (name: string, uniqueName?: string) => string | undefined
+}
+let items: ItemLookup = { name: () => undefined, image: () => undefined }
+export function setWorldItemLookup(l: ItemLookup): void {
+  items = l
+}
+
 export const getWorldState = shared(loadWorldState)
 async function loadWorldState(): Promise<WorldState | null> {
   if (cache && Date.now() - cache.at < MAX_AGE_MS) {
@@ -179,7 +191,7 @@ async function loadWorldState(): Promise<WorldState | null> {
   try {
     // names are a nice-to-have: without browse.wf the screens show raw node ids instead of nothing
     const [res, n] = await Promise.all([
-      net.fetch(FEED, { headers: UA }),
+      platform().fetch(FEED, { headers: UA }),
       loadNames().catch((e) => {
         console.error('Could not load browse.wf names:', e)
         return NO_NAMES
@@ -193,8 +205,8 @@ async function loadWorldState(): Promise<WorldState | null> {
       n.challenges
     )
     const data = buildWorldState(ws, n, {
-      itemName: (path) => findItemName(path) ?? prettyPath(path),
-      itemImage: findItemImage,
+      itemName: (path) => items.name(path) ?? prettyPath(path),
+      itemImage: (name, uniqueName) => items.image(name, uniqueName),
       zariman: oracle.zariman
     })
     data.bounties = oracle.bounties

@@ -58,6 +58,6 @@ export async function searchAuctions(slug: string): Promise<Listing[]> {
     }))
   /* eslint-enable @typescript-eslint/no-explicit-any */
   cache.set(slug, { at: Date.now(), list })
-  recordRivenSnapshot(slug, list)
+  void recordRivenSnapshot(slug, list)
   return list
 }

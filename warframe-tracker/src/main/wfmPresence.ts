@@ -1,6 +1,7 @@
-import { isWarframeRunning } from './foreground'
+import { isWarframeRunning } from './gameProcess'
+import { platform, type PlatformSocket } from './platform/platform'
 import { getWfmSlug, getWfmStatus, getWfmToken } from './wfmAccount'
-import { WFM_USER_AGENT, wfmFetch } from './wfm'
+import { wfmUserAgent, wfmFetch } from './wfm'
 
 // Your warframe.market status (online / in game / invisible). warframe.market sets it over its
 // websocket, not the REST API: sign in with the account token, then "@wfm|cmd/status/set".
@@ -10,7 +11,8 @@ import { WFM_USER_AGENT, wfmFetch } from './wfm'
 const WS_URL = 'wss://ws.warframe.market/socket'
 export type WfmPresence = 'invisible' | 'online' | 'ingame'
 
-let ws: WebSocket | null = null
+let ws: PlatformSocket | null = null
+let open = false // set in onopen, cleared on close
 let wanted: WfmPresence | null = null
 let current: WfmPresence | null = null
 let retry: ReturnType<typeof setTimeout> | undefined
@@ -53,7 +55,7 @@ function sendStatus(status: WfmPresence): void {
 
 export async function setPresence(status: WfmPresence): Promise<void> {
   wanted = status
-  if (ws?.readyState === WebSocket.OPEN && signedIn) sendStatus(status)
+  if (ws && open && signedIn) sendStatus(status)
   else await connect()
 }
 
@@ -72,23 +74,24 @@ async function doConnect(): Promise<void> {
     return
   }
   signedIn = false
-  // Cloudflare in front of warframe.market refuses Node's default User-Agent ("node", 403):
-  // send ours. Headers are an option of Node's built-in WebSocket, not the browser API.
-  const sock = new WebSocket(WS_URL, {
-    protocols: 'wfm',
-    headers: { 'User-Agent': WFM_USER_AGENT }
-  } as unknown as string)
+  // Cloudflare in front of warframe.market refuses a default User-Agent (403): send ours.
+  const sock = platform().openSocket(WS_URL, {
+    protocols: ['wfm'],
+    headers: { 'User-Agent': wfmUserAgent() }
+  })
   ws = sock
+  open = false
   sock.onopen = () => {
+    open = true
     send('@wfm|cmd/auth/signIn', { token })
   }
-  sock.onmessage = (e) => {
+  sock.onmessage = (text) => {
     let msg: {
       route?: string
       payload?: { status?: string; error?: string; user?: { status?: string } }
     }
     try {
-      msg = JSON.parse(String(e.data))
+      msg = JSON.parse(text)
     } catch {
       return
     }
@@ -111,6 +114,7 @@ async function doConnect(): Promise<void> {
   sock.onclose = () => {
     if (ws !== sock) return
     ws = null
+    open = false
     signedIn = false
     // the status lives with the session: reconnect and set it again while one is wanted
     clearTimeout(retry)
@@ -127,6 +131,7 @@ export function stopPresence(): void {
   clearTimeout(retry)
   ws?.close()
   ws = null
+  open = false
   onChange(null)
 }
 

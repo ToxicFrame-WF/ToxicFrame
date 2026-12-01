@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fs-modified"
+description = "Enables the fs_modified command without any pre-configured scope."
+commands.allow = ["fs_modified"]
+
+[[permission]]
+identifier = "deny-fs-modified"
+description = "Denies the fs_modified command without any pre-configured scope."
+commands.deny = ["fs_modified"]

@@ -209,7 +209,7 @@ export default function ResourcePage(): React.JSX.Element {
                   <span className="flex h-14 w-14 items-center justify-center">
                     <Pic src={r.image} fallback={r.imageFallback} size={52} letter={r.name[0]} />
                   </span>
-                  {/* not nc-name: Night City hides that inside cards; the tab shows the type */}
+                  {/* not nc-name: Neo-Toxik hides that inside cards; the tab shows the type */}
                   <div className="mt-1 line-clamp-2 text-sm font-semibold leading-tight text-slate-100">
                     {r.name}
                   </div>
@@ -248,7 +248,7 @@ export default function ResourcePage(): React.JSX.Element {
   )
 }
 
-// values in normal case: Night City capitalises small card text, which reads slowly in numbers
+// values in normal case: Neo-Toxik capitalises small card text, which reads slowly in numbers
 const NORMAL_CASE = { textTransform: 'none' } as const
 
 // "Not needed", "✓ N to keep" when you have enough, or "N short" in red

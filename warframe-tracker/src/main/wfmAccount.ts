@@ -1,8 +1,5 @@
 import { wfmFetch } from './wfm'
-import { app, safeStorage } from 'electron'
-import { join } from 'path'
-import { randomUUID } from 'crypto'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 
 // Links a warframe.market account. The password is sent straight to warframe.market and is never
 // saved or logged; only the login token that comes back is kept, encrypted with the operating
@@ -22,32 +19,21 @@ export interface WfmLoginResult {
 
 interface Saved {
   deviceId: string
-  token?: string // encrypted, base64
 }
+
+const SECRET = 'wfm-token'
 
 let session: { token: string; name: string; slug?: string } | null = null
 let restoring: Promise<void> | null = null
-const file = (): string => join(app.getPath('userData'), 'wfm-account.json')
+const file = (): string => platform().dataPath('wfm-account.json')
 
-function readSaved(): Saved {
-  try {
-    const s = JSON.parse(readFileSync(file(), 'utf8')) as Saved
-    if (s.deviceId) return s
-  } catch {
-    // first run
-  }
-  const fresh = { deviceId: randomUUID() }
-  writeSaved(fresh)
-  return fresh
-}
-function writeSaved(s: Saved): void {
-  try {
-    // temp file + rename: a crash mid-write must not lose the login token
-    writeFileSync(file() + '.tmp', JSON.stringify(s))
-    renameSync(file() + '.tmp', file())
-  } catch {
-    // not critical
-  }
+// The token lives in the platform's secret store (Electron: the same file's token field).
+async function deviceId(): Promise<string> {
+  const saved = await readJson<Saved>(file()).catch(() => null)
+  if (saved?.deviceId) return saved.deviceId
+  const fresh = { deviceId: crypto.randomUUID() }
+  await writeJsonAtomic(file(), fresh).catch(() => {}) // not critical
+  return fresh.deviceId
 }
 
 // The account's in-game name + profile slug; 'rejected' when warframe.market refuses the token,
@@ -76,23 +62,27 @@ async function fetchMe(
   }
 }
 
+// Call once at startup (and await it before using the sync getters below).
+export const loadWfmAccount = (): Promise<void> => restore()
+
 // Every caller waits for the same restore, so none of them sees "not linked" while it is still running.
 function restore(): Promise<void> {
   return (restoring ??= doRestore())
 }
 
 async function doRestore(): Promise<void> {
-  const saved = readSaved()
-  if (!saved.token || !safeStorage.isEncryptionAvailable()) return
   try {
-    const token = safeStorage.decryptString(Buffer.from(saved.token, 'base64'))
+    const token = await platform().getSecret(SECRET)
+    if (!token) return
     const me = await fetchMe(token)
     if (me === 'rejected')
-      writeSaved({ deviceId: saved.deviceId }) // token expired: forget it
+      await platform().setSecret(SECRET, null) // token expired: forget it
     else if (me) session = { token, ...me }
     else restoring = null // not reachable: keep the token, the next status check tries again
   } catch {
-    writeSaved({ deviceId: saved.deviceId }) // could not decrypt: no use keeping it
+    await platform()
+      .setSecret(SECRET, null)
+      .catch(() => {}) // unreadable: no use keeping it
   }
 }
 
@@ -102,8 +92,8 @@ export async function getWfmStatus(): Promise<WfmStatus> {
 }
 
 export async function wfmLogin(email: string, password: string): Promise<WfmLoginResult> {
-  const saved = readSaved()
   try {
+    const device_id = await deviceId()
     const res = await wfmFetch(`${V1}/auth/signin`, {
       method: 'POST',
       headers: {
@@ -113,7 +103,7 @@ export async function wfmLogin(email: string, password: string): Promise<WfmLogi
         Platform: 'pc',
         Language: 'en'
       },
-      body: JSON.stringify({ auth_type: 'header', email, password, device_id: saved.deviceId })
+      body: JSON.stringify({ auth_type: 'header', email, password, device_id })
     })
     if (res.status === 400 || res.status === 401) {
       return {
@@ -131,12 +121,9 @@ export async function wfmLogin(email: string, password: string): Promise<WfmLogi
     const name = me.name
     session = { token, ...me }
     restoring = found && found !== 'rejected' ? Promise.resolve() : null // profile missing: next status check retries
-    if (safeStorage.isEncryptionAvailable()) {
-      writeSaved({
-        deviceId: saved.deviceId,
-        token: safeStorage.encryptString(token).toString('base64')
-      })
-    }
+    await platform()
+      .setSecret(SECRET, token)
+      .catch(() => {}) // not critical
     return { ok: true, name }
   } catch {
     return { ok: false, error: 'Could not reach warframe.market.' }
@@ -146,7 +133,9 @@ export async function wfmLogin(email: string, password: string): Promise<WfmLogi
 export function wfmLogout(): void {
   session = null
   restoring = Promise.resolve()
-  writeSaved({ deviceId: readSaved().deviceId })
+  void platform()
+    .setSecret(SECRET, null)
+    .catch(() => {})
 }
 
 // For features that need the account later (own orders, trading).

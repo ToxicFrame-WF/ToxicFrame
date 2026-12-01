@@ -14,7 +14,7 @@ import ModDetail from './ModDetail'
 import RelicDetail from './RelicDetail'
 import PartDetail from './PartDetail'
 import WikiIcon from './WikiIcon'
-import NightCityInventory from './NightCityInventory'
+import NeoToxikInventory from './NeoToxikInventory'
 import { missingCost } from '../sets'
 import { useMastery } from '../hooks/useMastery'
 import { updateSettings, useSettings } from '../settings'
@@ -720,7 +720,7 @@ export default function InventoryPage(): React.JSX.Element {
           <EmptyState />
         ) : (
           <>
-            <NightCityInventory
+            <NeoToxikInventory
               rows={list.slice(0, shown)}
               total={list.length}
               tabs={TABS}

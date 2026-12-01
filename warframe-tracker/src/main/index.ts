@@ -1,123 +1,49 @@
 import { execFile } from 'child_process'
+import { setPlatform } from './platform/platform'
+import { electronPlatform } from './platform/electron'
 import { allBrowseIcons, onIconsUpdated } from './browseIcons'
 import { autoTrackTrade } from './autoTrack'
-import { getTrades, importAlecaFrame, undoLastImport } from './tradeLog'
-import { app, shell, BrowserWindow, ipcMain, dialog, screen, nativeImage } from 'electron'
+import { loadTradeLog } from './tradeLog'
+import { app, shell, BrowserWindow, ipcMain, dialog, screen } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import {
-  resetGameDataImages,
-  loadRelics,
-  getVoidTraceIcon,
-  getRelicDrops,
-  getSyndicateShop
-} from './gameData'
-import { getPrice, getCachedPrices, loadOrderBook } from './orderBook'
-import { getItemMeta } from './itemMeta'
-import { getWorldState } from './worldState'
-import { getArbitrations, getArbitrationForecast } from './arbitrations'
-import { getPlanetIcons } from './planetIcons'
-import { getPrefs, setPrefs, setPrefsFromRenderer } from './appPrefs'
-import { getArbiRuns, getArbiState } from './arbiTracker'
-import { getMaskedConfig, notify, setNotifyConfig, testNotify } from './notify'
-import { getInventory, notifyGameInfo, refreshInventory } from './inventory'
+import { resetGameDataImages, findItemName, findItemImage } from './gameData'
+import { loadOrderBook } from './orderBook'
+import { marketHandlers } from './handlers/market'
+import { setWorldItemLookup } from './worldState'
+import { worldHandlers } from './handlers/world'
+import { getPrefs, loadPrefs, setPrefs } from './appPrefs'
+import { logHandlers } from './handlers/log'
+import { appHandlers, SEND_ONLY } from './handlers/app'
+import { notifyGameInfo, refreshInventory } from './inventory'
+import { inventoryHandlers } from './handlers/inventory'
 import {
   startInventoryAutoRefresh,
   setTradeHandler,
+  setForegroundCheck,
   setGameEventHandler,
   stopInventoryAutoRefresh
 } from './logWatcher'
-import { getMasteryCatalog, resetMasteryCache } from './masteryData'
-import { getStarchartData } from './starchart'
-import { getMasteryIcons } from './masteryIcons'
-import {
-  getInventoryMeta,
-  getModDetail,
-  getWarframeDetail,
-  getItemDetail,
-  getResourceCatalog,
-  getArchonShards,
-  resetInventoryMetaImages
-} from './inventoryMeta'
-import { getCraftables, resetCraftingCache } from './craftingData'
-import { getRecipeMap } from './recipes'
-import { getAcrithisWares } from './acrithis'
-import { getStatsHistory } from './statsHistory'
-import {
-  getMarketHistory,
-  getMarketStats,
-  prioritizeMarketItem,
-  startMarketScan
-} from './marketScan'
-import { checkContractChange, checkContractCreate } from './contractInput'
-import {
-  clearUndercutTold,
-  getLiveDeals,
-  startLiveLoop,
-  undercutRound,
-  watchMarket
-} from './marketLive'
-import { getRivenGrades } from './rivenGrades'
-import { getRivenData } from './rivenData'
-import { searchAuctions } from './rivenSearch'
-import { getRivenHistory } from './rivenHistory'
+import { resetMasteryCache } from './masteryData'
+import { itemData } from './itemSources'
+import { itemHandlers } from './handlers/items'
+
+import { resetInventoryMetaImages } from './inventoryMeta'
+import { resetCraftingCache } from './craftingData'
+import { loadStatsHistory } from './statsHistory'
+import { startMarketScan } from './marketScan'
+import { startLiveLoop, undercutRound } from './marketLive'
+import { rivenHandlers } from './handlers/rivens'
 import { startSniper } from './rivenSniper'
-import { getRivenCatalog } from './marketContracts'
-import { wikiAcquisition } from './wikiAcquisition'
-import { getWfmStatus, wfmLogin, wfmLogout } from './wfmAccount'
-import {
-  getPresence,
-  getPublicStatus,
-  setPresence,
-  setAutoPresence,
-  setPresenceListener,
-  stopPresence,
-  type WfmPresence
-} from './wfmPresence'
-import {
-  getMyOrders,
-  getSavedOrders,
-  getTopOrders,
-  getItemOrders,
-  updateOrder,
-  closeOrder,
-  deleteOrder,
-  createOrder,
-  type NewOrder,
-  type OrderEdit
-} from './marketOrders'
-import {
-  createContract,
-  getMyContracts,
-  getSavedContracts,
-  removeContract,
-  setAllContractsVisible,
-  updateContract
-} from './marketContracts'
-import {
-  destroyOverlay,
-  ensureWindow,
-  getHotkeys,
-  setHotkey,
-  getOverlayState,
-  hideOverlay,
-  placeOverlay,
-  registerOverlayHotkey,
-  showOverlay
-} from './overlay'
-import type { GameEvent } from './gameEvents'
+import { accountHandlers, startAccountEvents } from './handlers/account'
+import { loadKnownOrders } from './marketOrders'
+import { destroyOverlay, ensureWindow, registerOverlayHotkey } from './overlay'
+import { overlayHandlers } from './handlers/overlay'
 import { shutdownOcr, warmOcr } from './ocr'
 import { isWarframeForeground } from './foreground'
-import {
-  onGameEvent,
-  rewardLayout,
-  showRecommend,
-  showRewards,
-  startScreenWatch,
-  toggleRivenPanel
-} from './overlayFlow'
+import { onGameEvent, showRecommend, startScreenWatch, toggleRivenPanel } from './overlayFlow'
 
 // One data folder for dev and installed builds: "ToxicFrame", or the pre-rename folder where it already exists
 const legacyData = join(app.getPath('appData'), 'warframe-tracker')
@@ -125,6 +51,9 @@ app.setPath(
   'userData',
   existsSync(legacyData) ? legacyData : join(app.getPath('appData'), 'ToxicFrame')
 )
+
+setWorldItemLookup({ name: findItemName, image: findItemImage })
+setPlatform(electronPlatform) // dataPath reads userData per call, so it follows the setPath above
 
 function createWindow(): void {
   // reopen where it was left, if that spot is still on a connected monitor
@@ -246,7 +175,8 @@ if (gotLock)
   })
 else app.quit()
 
-app.whenReady().then(() => {
+// prefs, trade log and stats history are read before anything (window position, handlers, log watcher) uses them
+Promise.all([app.whenReady(), loadPrefs(), loadTradeLog(), loadStatsHistory()]).then(() => {
   if (!gotLock) return // quitting: start nothing
   electronApp.setAppUserModelId('com.toxicframe.app') // must match appId in electron-builder.yml, or Windows drops notifications
 
@@ -267,30 +197,22 @@ app.whenReady().then(() => {
   )
 
   // Data for the UI
-  ipcMain.handle('relics:list', () => loadRelics())
-  ipcMain.handle('prices:get', (_e, slug: string, force?: boolean, rank?: number) =>
-    getPrice(slug, force, rank)
-  )
-  ipcMain.handle('prices:cached', () => getCachedPrices())
-  ipcMain.handle('items:meta', () => getItemMeta())
-  ipcMain.handle('syndicates:shop', () => getSyndicateShop())
-  ipcMain.handle('worldstate:get', () => getWorldState())
-  ipcMain.handle('arbitrations:get', () => getArbitrations())
-  ipcMain.handle('arbitrations:forecast', () => getArbitrationForecast())
-  ipcMain.handle('icons:planets', () => getPlanetIcons())
-  ipcMain.handle('icons:voidTraces', () => getVoidTraceIcon())
-  ipcMain.handle('relics:drops', (_e, id: string) => getRelicDrops(String(id)))
-  ipcMain.on('prefs:set', (_e, patch) => setPrefsFromRenderer(patch))
-  ipcMain.handle('notify:getConfig', () => getMaskedConfig())
-  ipcMain.handle('notify:setConfig', (_e, patch) => setNotifyConfig(patch ?? {}))
-  ipcMain.handle('notify:test', () => testNotify())
-  ipcMain.on('notify:send', (_e, n) => {
-    // renderer may only raise its own kinds, and never pass a click handler
-    if (['arbitration', 'reward', 'cycle'].includes(n?.kind))
-      notify({ kind: n.kind, title: String(n.title), body: String(n.body), discord: n.discord })
-  })
-  ipcMain.handle('inventory:get', () => getInventory())
-  ipcMain.handle('inventory:refresh', () => refreshInventory())
+  for (const [ch, fn] of Object.entries({
+    ...worldHandlers,
+    ...itemHandlers,
+    ...marketHandlers,
+    ...accountHandlers,
+    ...logHandlers,
+    ...inventoryHandlers,
+    ...rivenHandlers,
+    ...appHandlers,
+    ...overlayHandlers
+  })) {
+    if (ch === 'overlay:simulate' && !is.dev) continue // dev only
+    const run = (...a: unknown[]): unknown => (fn as (...x: unknown[]) => unknown)(...a)
+    if (SEND_ONLY.has(ch)) ipcMain.on(ch, (_e, ...a) => void run(...a))
+    else ipcMain.handle(ch, (_e, ...a) => run(...a))
+  }
   onIconsUpdated(() => {
     resetGameDataImages()
     resetMasteryCache()
@@ -298,6 +220,8 @@ app.whenReady().then(() => {
     resetInventoryMetaImages()
   })
   allBrowseIcons() // load the browse.wf picture map (downloads it on first run)
+  void itemData() // the overlay, auto-track and world state read item data synchronously
+  setForegroundCheck(isWarframeForeground)
   // Re-read the inventory when a loading screen finishes (see logWatcher).
   startInventoryAutoRefresh(() => {
     const p = getPrefs()
@@ -312,60 +236,6 @@ app.whenReady().then(() => {
     startScreenWatch() // idle until setupDone
     if (getPrefs().setupDone) warmOcr()
   }, 5000)
-  ipcMain.handle('arbi:get', () => getArbiState())
-  ipcMain.handle('arbi:runs', () => getArbiRuns())
-  ipcMain.handle('overlay:get', () => getOverlayState())
-  ipcMain.handle('overlay:getHotkeys', () => getHotkeys())
-  ipcMain.handle('overlay:setHotkey', (_e, which, accel) => setHotkey(which, accel))
-  ipcMain.on('overlay:close', () => {
-    if (getOverlayState().panel === 'riven') return toggleRivenPanel() // stays closed on this screen
-    hideOverlay()
-  })
-  // Settings > Overlays: show the real overlay on the desktop so the sliders can be judged live
-  ipcMain.on('overlay:preview', (_e, kind: 'recommend' | 'rewards' | null) => {
-    if (!kind) return hideOverlay()
-    placeOverlay(screen.getPrimaryDisplay().bounds)
-    if (kind === 'recommend') return showOverlay('recommend', { era: null })
-    showOverlay('rewards', {
-      items: [
-        { name: 'Burston Prime Stock', quantity: 1, slug: 'burston_prime_stock' },
-        {
-          name: 'Citrine Prime Systems Blueprint',
-          quantity: 1,
-          slug: 'citrine_prime_systems_blueprint',
-          vaulted: false
-        },
-        { name: 'Forma Blueprint', quantity: 2 }
-      ],
-      layout: rewardLayout(3)
-    })
-  })
-  // dev only: feed a game event without running the game
-  // (a 'rewards' event with a file path reads that screenshot instead of the screen)
-  if (is.dev)
-    ipcMain.on('overlay:simulate', (_e, ev: GameEvent & { file?: string }) =>
-      ev.type === 'rewards' && ev.file
-        ? void showRewards(nativeImage.createFromPath(ev.file))
-        : onGameEvent(ev)
-    )
-  ipcMain.handle('mastery:catalog', () => getMasteryCatalog())
-  ipcMain.handle('mastery:starchart', () => getStarchartData())
-  ipcMain.handle('mastery:icons', () => getMasteryIcons())
-  ipcMain.handle('inventory:meta', () => getInventoryMeta())
-  ipcMain.handle('inventory:modDetail', (_e, uniqueName: string) =>
-    getModDetail(String(uniqueName))
-  )
-  ipcMain.handle('inventory:warframeDetail', (_e, uniqueName: string) =>
-    getWarframeDetail(String(uniqueName))
-  )
-  ipcMain.handle('inventory:itemDetail', (_e, uniqueName: string) =>
-    getItemDetail(String(uniqueName))
-  )
-  ipcMain.handle('inventory:resources', () => getResourceCatalog())
-  ipcMain.handle('crafting:catalog', () => getCraftables())
-  ipcMain.handle('crafting:recipes', () => getRecipeMap())
-  ipcMain.handle('weekly:acrithis', () => getAcrithisWares())
-  ipcMain.handle('stats:history', () => getStatsHistory())
   // Windows' own clock setting (Region > Short time), e.g. "HH:mm" = 24-hour; null elsewhere
   ipcMain.handle(
     'system:hour12',
@@ -382,97 +252,10 @@ app.whenReady().then(() => {
         )
       })
   )
-  ipcMain.handle('rivens:grades', () => getRivenGrades())
-  ipcMain.handle('rivens:data', () => getRivenData())
-  ipcMain.handle('rivens:catalog', () => getRivenCatalog())
-  ipcMain.handle('rivens:search', (_e, slug: string) => searchAuctions(String(slug)))
-  ipcMain.handle('rivens:history', (_e, slug: string) => getRivenHistory(String(slug)))
   startSniper()
-  // overlay's "Find similar": show the main window and open the Finder on this riven's stats
-  ipcMain.on('riven:find', (e, f: { slug: string; pos: string[]; neg?: string }) => {
-    const w = BrowserWindow.getAllWindows().find((x) => x.webContents !== e.sender)
-    if (!w || typeof f?.slug !== 'string' || !Array.isArray(f.pos)) return
-    if (w.isMinimized()) w.restore()
-    w.show()
-    w.focus()
-    w.webContents.send('finder:prefill', {
-      slug: f.slug,
-      filter: {
-        pos: f.pos.slice(0, 3).map((slug) => ({ slug: String(slug), required: false })),
-        neg: f.neg ? { slug: String(f.neg), required: false } : undefined,
-        minMatch: 0,
-        mustNeg: false
-      }
-    })
-  })
-  ipcMain.handle('wiki:acquisition', (_e, item: string) => wikiAcquisition(String(item)))
-  ipcMain.handle('inventory:shards', () => getArchonShards())
-  ipcMain.handle('wfm:status', () => getWfmStatus())
-  ipcMain.handle('wfm:login', (_e, email: string, password: string) => wfmLogin(email, password))
-  ipcMain.handle('wfm:logout', () => {
-    stopPresence()
-    wfmLogout()
-    clearUndercutTold()
-  })
-  ipcMain.handle('wfm:presence:get', () => getPresence())
-  ipcMain.handle('wfm:presence:public', () => getPublicStatus())
-  ipcMain.handle('wfm:presence:set', (_e, s: WfmPresence) => setPresence(s))
-  ipcMain.handle('wfm:presence:auto', (_e, on: boolean, base: WfmPresence) =>
-    setAutoPresence(on, base)
-  )
-  setPresenceListener((s) => {
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('wfm:presence', s)
-  })
-  ipcMain.handle('market:myOrders', () => getMyOrders())
-  ipcMain.handle('market:myContracts', () => getMyContracts())
-  ipcMain.handle('market:savedContracts', () => getSavedContracts())
-  ipcMain.handle('contract:update', (_e, id: string, change: unknown) => {
-    const c = checkContractChange(change)
-    return c.ok ? updateContract(String(id), c.value) : { ok: false, error: c.error }
-  })
-  ipcMain.handle('contract:remove', (_e, id: string) => removeContract(String(id)))
-  ipcMain.handle('contract:allVisible', (_e, visible: boolean) => setAllContractsVisible(!!visible))
-  ipcMain.handle('contract:create', (_e, body: unknown) => {
-    const c = checkContractCreate(body)
-    return c.ok ? createContract(c.value) : { ok: false, error: c.error }
-  })
-  ipcMain.handle('market:updateOrder', (_e, id: string, edit: OrderEdit) =>
-    updateOrder(String(id), edit)
-  )
-  ipcMain.handle('market:closeOrder', (_e, id: string, qty: number) =>
-    closeOrder(String(id), Number(qty))
-  )
-  ipcMain.handle('market:createOrder', (_e, o: NewOrder) => createOrder(o))
-  ipcMain.handle('market:savedOrders', () => getSavedOrders())
-  ipcMain.handle('trades:list', () => {
-    try {
-      return getTrades()
-    } catch {
-      return [] // only for showing; writes still refuse an unreadable log
-    }
-  })
-  ipcMain.handle('market:stats', () => getMarketStats())
-  ipcMain.handle('market:history', () => getMarketHistory())
-  ipcMain.handle('market:live', () => getLiveDeals())
-  ipcMain.handle('market:watch', (_e, open: boolean) => watchMarket(Boolean(open)))
-  ipcMain.handle('market:scan', () => {
-    void startMarketScan() // runs in the background; progress arrives as market:progress
-  })
-  ipcMain.handle('import:undo', () => undoLastImport())
-  ipcMain.handle('import:alecaframe', (_e, text: string) => {
-    try {
-      return { ok: true, ...importAlecaFrame(String(text)) }
-    } catch (e) {
-      return { ok: false, error: (e as Error).message }
-    }
-  })
-  ipcMain.handle('market:deleteOrder', (_e, id: string) => deleteOrder(String(id)))
-  ipcMain.handle('market:orders', (_e, slug: string) => {
-    prioritizeMarketItem(String(slug)) // an item looked at in Buy / Sell gets fresh statistics first
-    return getItemOrders(slug)
-  })
-  ipcMain.handle('market:top', (_e, slug: string) => getTopOrders(slug))
-  loadOrderBook()
+  startAccountEvents()
+  void loadOrderBook()
+  void loadKnownOrders()
 
   createWindow()
   // the market scan starts with the app, after startup's own requests, so Market activity is

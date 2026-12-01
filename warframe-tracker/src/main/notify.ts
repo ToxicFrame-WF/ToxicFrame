@@ -1,5 +1,5 @@
-import { Notification } from 'electron'
-import { getPrefs, setPrefs } from './appPrefs'
+import { platform } from './platform/platform.ts'
+import { getPrefs, setPrefs } from './appPrefs.ts'
 
 export type NotifyKind =
   'arbitration' | 'marketDeal' | 'undercut' | 'trade' | 'reward' | 'chat' | 'cycle' | 'sniper'
@@ -148,12 +148,9 @@ export function notify(n: NotifyArgs): void {
     const cfg = getNotifyConfig()
     const r = cfg.routes[n.kind]
     if (!r) return
-    if (r.windows && Notification.isSupported()) {
-      // silent: no notification sounds
-      const w = new Notification({ title: n.title, body: n.body, silent: true })
-      if (n.onClick) w.on('click', n.onClick)
-      w.show()
-    }
+    // silent: no notification sounds
+    if (r.windows)
+      platform().notify({ title: n.title, body: n.body, silent: true, onClick: n.onClick })
     if (r.discord && validWebhook(cfg.webhook))
       void sendDiscord(n.discord ?? `**${n.title}**\n${n.body}`)
   } catch (e) {
@@ -162,7 +159,6 @@ export function notify(n: NotifyArgs): void {
 }
 
 export async function testNotify(): Promise<{ ok: boolean; error?: string }> {
-  if (Notification.isSupported())
-    new Notification({ title: 'ToxicFrame', body: 'Test notification', silent: true }).show()
+  platform().notify({ title: 'ToxicFrame', body: 'Test notification', silent: true })
   return sendDiscord('Test notification') // the webhook's name already shows who sent it
 }

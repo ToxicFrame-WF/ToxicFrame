@@ -1,17 +1,12 @@
-import { test, mock } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
+import type { Platform } from '../src/main/platform/platform.ts'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { registerHooks } from 'module'
 
 const dir = mkdtempSync(join(tmpdir(), 'arbi-'))
-mock.module('electron', {
-  namedExports: {
-    app: { getPath: () => dir },
-    BrowserWindow: { getAllWindows: () => [] }
-  }
-})
 // src/main imports siblings without '.ts', which plain node cannot resolve
 registerHooks({
   resolve: (spec, ctx, next) => {
@@ -23,8 +18,25 @@ registerHooks({
     }
   }
 })
-const { arbiAbandon, arbiLine, arbiReplay, arbiReset, getArbiRuns, getArbiState } =
+const { setPlatform } = await import('../src/main/platform/platform.ts')
+setPlatform({
+  dataPath: (...p: string[]) => join(dir, ...p),
+  readText: async (p: string) => {
+    try {
+      return readFileSync(p, 'utf8')
+    } catch {
+      return null
+    }
+  },
+  writeTextAtomic: async (p: string, text: string) => writeFileSync(p, text),
+  emit: () => {}
+} as unknown as Platform)
+const { arbiAbandon, arbiLine, arbiReplay, arbiReset, getArbiRuns, getArbiState, arbiSaved } =
   await import('../src/main/arbiTracker.ts')
+const runs = async (): Promise<Awaited<ReturnType<typeof getArbiRuns>>> => (
+  await arbiSaved(),
+  getArbiRuns()
+)
 
 const run = (lines: string[]): void => lines.forEach(arbiLine)
 const RUN = [
@@ -39,9 +51,9 @@ const RUN = [
   '720.000 Sys [Info]: ExitState: Loading'
 ]
 
-test('a full run is saved once with drones counted by id', () => {
+test('a full run is saved once with drones counted by id', async () => {
   run(RUN)
-  const [r, ...rest] = getArbiRuns()
+  const [r, ...rest] = await runs()
   assert.equal(rest.length, 0) // the loading screen after the end does not save a second run
   assert.equal(r.name, 'Draco (Ceres)')
   assert.equal(r.mode, 'MT_SURVIVAL')
@@ -53,14 +65,14 @@ test('a full run is saved once with drones counted by id', () => {
   assert.equal(getArbiState().phase, 'done')
 })
 
-test('a new load mid-run saves the old run as unfinished', () => {
+test('a new load mid-run saves the old run as unfinished', async () => {
   run(RUN.slice(0, 3))
   run(RUN.slice(1, 2))
-  assert.equal(getArbiRuns()[0].completed, false)
+  assert.equal((await runs())[0].completed, false)
   assert.equal(getArbiState().phase, 'recording')
 })
 
-test('a host run survives its own loading screen into the mission', () => {
+test('a host run survives its own loading screen into the mission', async () => {
   run([
     '1118.125 Script [Info]: ThemedSquadOverlay.lua: Host loading {"name":"SolNode64_EliteAlert"} with MissionInfo: ',
     '1121.438 Sys [Info]: ExitState: Loading',
@@ -74,26 +86,26 @@ test('a host run survives its own loading screen into the mission', () => {
   assert.equal(getArbiState().run?.rotations, 1)
 })
 
-test('a replayed log resumes the open run without saving finished ones', () => {
-  const before = getArbiRuns().length
+test('a replayed log resumes the open run without saving finished ones', async () => {
+  const before = (await runs()).length
   const first = RUN.join('\n')
   arbiReplay(`${first}\n${RUN.slice(0, 4).join('\n')}\n60.000 Sys [Info]: tick\n`)
-  assert.equal(getArbiRuns().length, before)
+  assert.equal((await runs()).length, before)
   const st = getArbiState()
   assert.equal(st.phase, 'recording')
   assert.equal(st.run?.drones, 1)
   assert.ok(Math.abs(Date.now() - st.run!.startedAt - 16134) < 1000) // 60.000 - 43.866 s ago
 })
 
-test('a broken runs file is never overwritten', () => {
+test('a broken runs file is never overwritten', async () => {
   const f = join(dir, 'arbiRuns.json')
   writeFileSync(f, '{broken')
   run(RUN.slice(7))
   assert.equal(readFileSync(f, 'utf8'), '{broken')
 })
 
-test('a replayed open run is closed unsaved when the game is gone', () => {
-  const before = getArbiRuns().length
+test('a replayed open run is closed unsaved when the game is gone', async () => {
+  const before = (await runs()).length
   const id = arbiReplay(`${RUN.slice(0, 4).join('\n')}\n60.000 Sys [Info]: tick\n`)
   assert.ok(id)
   arbiAbandon('other') // a different run is left alone
@@ -101,22 +113,22 @@ test('a replayed open run is closed unsaved when the game is gone', () => {
   arbiAbandon(id)
   assert.equal(getArbiState().phase, 'done')
   assert.equal(getArbiState().run?.completed, false)
-  assert.equal(getArbiRuns().length, before)
+  assert.equal((await runs()).length, before)
 })
 
-test('a new log file resets the tracker', () => {
+test('a new log file resets the tracker', async () => {
   run(RUN.slice(0, 3))
   arbiReset()
   assert.equal(getArbiState().phase, 'idle')
 })
 
-test('the saved history keeps only the newest 500 runs', () => {
+test('the saved history keeps only the newest 500 runs', async () => {
   writeFileSync(
     join(dir, 'arbiRuns.json'),
     JSON.stringify(Array.from({ length: 600 }, (_, i) => ({ id: `old${i}` })))
   )
   run(RUN)
-  const runs = getArbiRuns()
-  assert.equal(runs.length, 500)
-  assert.equal(runs[0].node, 'SolNode146')
+  const saved = await runs()
+  assert.equal(saved.length, 500)
+  assert.equal(saved[0].node, 'SolNode146')
 })

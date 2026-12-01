@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-foreground-window"
+description = "Enables the foreground_window command without any pre-configured scope."
+commands.allow = ["foreground_window"]
+
+[[permission]]
+identifier = "deny-foreground-window"
+description = "Denies the foreground_window command without any pre-configured scope."
+commands.deny = ["foreground_window"]

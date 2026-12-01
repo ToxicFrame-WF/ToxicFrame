@@ -1,9 +1,7 @@
 // One see-through, always-on-top window over the game (borderless windowed only: exclusive
 // fullscreen draws over every other window). It is click-through until Ctrl+Tab makes it
 // clickable; that shortcut is only registered while a panel is showing.
-import { BrowserWindow, globalShortcut, screen } from 'electron'
-import { join } from 'path'
-import { is } from '@electron-toolkit/utils'
+import { platform, type DisplayInfo } from './platform/platform'
 import { getPrefs, setPrefs } from './appPrefs'
 import { validateAccelerator } from '../renderer/src/hotkeys'
 
@@ -14,47 +12,20 @@ export interface OverlayState {
   data?: unknown // panel payload (the rewards read off the screen)
 }
 
-let win: BrowserWindow | null = null
 let state: OverlayState = { panel: null, interactive: false }
 
 export const getOverlayState = (): OverlayState => state
 
 function push(): void {
-  if (!win || win.isDestroyed()) return
-  win.setIgnoreMouseEvents(!state.interactive)
-  win.webContents.send('overlay:state', state)
-  if (state.panel) {
-    if (!win.isVisible()) win.showInactive() // never take focus from the game
-  } else win.hide()
+  const w = platform().overlayWindow
+  w.setClickable(state.interactive)
+  platform().emit('overlay:state', state)
+  if (state.panel) w.show()
+  else w.hide()
 }
 
 // created hidden at startup so the first overlay shows instantly
-export function ensureWindow(): BrowserWindow {
-  if (win && !win.isDestroyed()) return win
-  const { bounds } = screen.getPrimaryDisplay()
-  win = new BrowserWindow({
-    ...bounds,
-    show: false,
-    title: 'ToxicFrame Overlay',
-    frame: false,
-    transparent: true,
-    resizable: false,
-    movable: false,
-    focusable: false,
-    skipTaskbar: true,
-    hasShadow: false,
-    webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false }
-  })
-  win.setAlwaysOnTop(true, 'screen-saver')
-  win.setIgnoreMouseEvents(true)
-  win.on('page-title-updated', (e) => e.preventDefault()) // keep a stable title for window rules
-  win.webContents.on('did-finish-load', push)
-  if (is.dev && process.env['ELECTRON_RENDERER_URL'])
-    win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#overlay`)
-  else win.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'overlay' })
-  win.on('closed', () => (win = null))
-  return win
-}
+export const ensureWindow = (): void => platform().overlayWindow.ensure()
 
 export function showOverlay(panel: OverlayPanel, data?: unknown): void {
   state = { panel, interactive: false, data }
@@ -64,16 +35,8 @@ export function showOverlay(panel: OverlayPanel, data?: unknown): void {
 }
 
 // cover the screen the game is on (it may not be the main one)
-export function placeOverlay(bounds: Electron.Rectangle): void {
-  const w = ensureWindow()
-  const b = w.getBounds()
-  if (
-    b.x !== bounds.x ||
-    b.y !== bounds.y ||
-    b.width !== bounds.width ||
-    b.height !== bounds.height
-  )
-    w.setBounds(bounds)
+export function placeOverlay(display: DisplayInfo): void {
+  platform().overlayWindow.place(display)
 }
 
 // new data for the panel that is showing, keeping whether it is clickable
@@ -92,10 +55,24 @@ export function hideOverlay(panel?: OverlayPanel): void {
 }
 
 export function destroyOverlay(): void {
-  globalShortcut.unregisterAll()
-  win?.destroy()
-  win = null
+  void platform().hotkeys.unregisterAll()
+  platform().overlayWindow.destroy()
 }
+
+// Registering is async on some hosts, so key changes run one after another.
+let ops: Promise<unknown> = Promise.resolve()
+const run = <T>(f: () => Promise<T>): Promise<T> => {
+  const r = ops.then(f)
+  ops = r.then(
+    () => undefined,
+    () => undefined
+  )
+  return r
+}
+const unreg = (k: string): void => void run(() => platform().hotkeys.unregister(k)).catch(() => {})
+// a key that is taken or invalid is just not held (setHotkey reports that when it is chosen)
+const reg = (k: string, cb: () => void): Promise<boolean> =>
+  run(() => platform().hotkeys.register(k, cb)).catch(() => false)
 
 // Interact key: only held while a panel shows, so it never steals the key otherwise.
 let interactKey = ''
@@ -103,14 +80,16 @@ function registerInteract(): void {
   unregisterInteract()
   const k = getPrefs().overlayInteractKey
   if (!k) return
-  const ok = globalShortcut.register(k, () => {
+  interactKey = k
+  void reg(k, () => {
     state = { ...state, interactive: !state.interactive }
     push()
+  }).then((ok) => {
+    if (!ok && interactKey === k) interactKey = ''
   })
-  if (ok) interactKey = k
 }
 function unregisterInteract(): void {
-  if (interactKey) globalShortcut.unregister(interactKey)
+  if (interactKey) unreg(interactKey)
   interactKey = ''
 }
 
@@ -123,23 +102,31 @@ const onToggle = async (): Promise<void> => {
   if (gameCheck && openRecommend && (await gameCheck())) openRecommend()
 }
 function registerToggle(): void {
-  if (toggleKey) globalShortcut.unregister(toggleKey)
+  if (toggleKey) unreg(toggleKey)
   toggleKey = ''
   const k = getPrefs().overlayToggleKey
-  if (k && globalShortcut.register(k, onToggle)) toggleKey = k
+  if (!k) return
+  toggleKey = k
+  void reg(k, () => void onToggle()).then((ok) => {
+    if (!ok && toggleKey === k) toggleKey = ''
+  })
 }
 
 // Riven key: reads the riven card on screen (or closes the panel); only while Warframe is active.
 let rivenKey = ''
 let toggleRiven: (() => void) | null = null
 function registerRiven(): void {
-  if (rivenKey) globalShortcut.unregister(rivenKey)
+  if (rivenKey) unreg(rivenKey)
   rivenKey = ''
   const k = getPrefs().overlayRivenKey
+  if (!k) return
+  rivenKey = k
   const fire = async (): Promise<void> => {
     if (gameCheck && toggleRiven && (await gameCheck())) toggleRiven()
   }
-  if (k && globalShortcut.register(k, fire)) rivenKey = k
+  void reg(k, () => void fire()).then((ok) => {
+    if (!ok && rivenKey === k) rivenKey = ''
+  })
 }
 
 export function registerOverlayHotkey(
@@ -161,10 +148,10 @@ export const getHotkeys = (): Record<HotkeyName, string> => ({
   riven: getPrefs().overlayRivenKey
 })
 
-export function setHotkey(
+export async function setHotkey(
   which: HotkeyName,
   accel: string
-): { ok: true } | { ok: false; error: string } {
+): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!['toggle', 'interact', 'riven'].includes(which))
     return { ok: false, error: 'Unknown hotkey' }
   if (typeof accel !== 'string') return { ok: false, error: 'Invalid key' }
@@ -178,8 +165,11 @@ export function setHotkey(
     // a key this app holds right now (the other hotkey) can't be test-registered; checked above
     let ok: boolean
     try {
-      ok = globalShortcut.register(accel, () => {})
-      if (ok) globalShortcut.unregister(accel)
+      ok = await run(async () => {
+        const got = await platform().hotkeys.register(accel, () => {})
+        if (got) await platform().hotkeys.unregister(accel)
+        return got
+      })
     } catch {
       return { ok: false, error: 'Not a valid key combination' }
     }

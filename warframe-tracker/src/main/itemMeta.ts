@@ -1,7 +1,5 @@
 import { wfmFetch } from './wfm'
-import { app } from 'electron'
-import { join } from 'path'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 
 export interface ItemMetaEntry {
   id: string // warframe.market item id (orders refer to items by this)
@@ -19,7 +17,8 @@ const ASSETS = 'https://warframe.market/static/assets/'
 let meta: ItemMeta | null = null
 let peeked: ItemMeta | null | undefined
 let loading: Promise<ItemMeta> | null = null
-const file = (): string => join(app.getPath('userData'), 'item-meta.json')
+let peekReading: Promise<void> | null = null
+const file = (): string => platform().dataPath('item-meta.json')
 
 // One request to warframe.market for every tradable item's icon and ducat value,
 // cached on disk for a week.
@@ -32,12 +31,8 @@ export function getItemMeta(): Promise<ItemMeta> {
 async function loadItemMeta(): Promise<ItemMeta> {
   let stale: ItemMeta | undefined
   try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8')) as {
-      v?: number
-      at: number
-      meta: ItemMeta
-    }
-    if (saved.v === CACHE_VERSION) {
+    const saved = await readJson<{ v?: number; at: number; meta: ItemMeta }>(file())
+    if (saved && saved.v === CACHE_VERSION) {
       if (Date.now() - saved.at < MAX_AGE_MS) return (meta = saved.meta)
       stale = saved.meta
     }
@@ -81,8 +76,7 @@ async function loadItemMeta(): Promise<ItemMeta> {
     console.log(`Item meta: ${Object.keys(result).length} items, ${withIcon} with icons`)
     meta = result
     try {
-      writeFileSync(file() + '.tmp', JSON.stringify({ v: CACHE_VERSION, at: Date.now(), meta }))
-      renameSync(file() + '.tmp', file())
+      await writeJsonAtomic(file(), { v: CACHE_VERSION, at: Date.now(), meta })
     } catch (e) {
       console.error('Could not save item meta cache:', e)
     }
@@ -93,14 +87,21 @@ async function loadItemMeta(): Promise<ItemMeta> {
   }
 }
 
+// Resolves once the saved file (any age) is in memory, so peekItemMeta has it. Never throws.
+export function loadSavedItemMeta(): Promise<void> {
+  if (meta || peeked) return Promise.resolve()
+  return (peekReading ??= readJson<{ v?: number; meta: ItemMeta }>(file())
+    .then((saved) => {
+      if (saved?.v === CACHE_VERSION) peeked = saved.meta
+    })
+    .catch(() => undefined)
+    .finally(() => (peekReading = null)))
+}
+
 // The item meta without waiting: what is loaded, else the saved file (any age); null when neither.
 export function peekItemMeta(): ItemMeta | null {
   if (meta) return meta
   if (peeked) return peeked
-  try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8')) as { v?: number; meta: ItemMeta }
-    return (peeked = saved.v === CACHE_VERSION ? saved.meta : null) // not kept when missing: retried
-  } catch {
-    return null
-  }
+  void loadSavedItemMeta() // null until the saved file is in memory (callers retry later)
+  return null
 }

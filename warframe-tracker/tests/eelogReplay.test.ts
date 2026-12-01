@@ -1,4 +1,4 @@
-import { test, mock } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -6,12 +6,6 @@ import { join } from 'path'
 import { registerHooks } from 'module'
 
 const dir = mkdtempSync(join(tmpdir(), 'eelog-'))
-mock.module('electron', {
-  namedExports: {
-    app: { getPath: () => dir },
-    BrowserWindow: { getAllWindows: () => [] }
-  }
-})
 registerHooks({
   resolve: (spec, ctx, next) => {
     try {
@@ -22,6 +16,8 @@ registerHooks({
     }
   }
 })
+const { setPlatform } = await import('../src/main/platform/platform.ts')
+setPlatform({ dataPath: (...p: string[]) => join(dir, ...p), emit: () => {} } as unknown as never)
 const { arbiReplay, getArbiState } = await import('../src/main/arbiTracker.ts')
 const { gameEventFromLine } = await import('../src/main/gameEvents.ts')
 

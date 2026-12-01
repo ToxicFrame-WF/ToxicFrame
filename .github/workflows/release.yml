@@ -1,4 +1,5 @@
 # Public repo only: build the Windows installer for a version tag and publish it as a GitHub Release.
+# vX.Y.Z-tauri.N tags build the Tauri installer instead (job `tauri`) and publish a DRAFT pre-release.
 name: Release
 
 on:
@@ -10,12 +11,12 @@ permissions:
 
 jobs:
   windows:
-    if: github.repository == 'ToxicFrame-WF/ToxicFrame'
+    if: github.repository == 'ToxicFrame-WF/ToxicFrame' && !contains(github.ref_name, '-tauri.')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: npm
@@ -53,4 +54,73 @@ jobs:
             gh release upload "$TAG" warframe-tracker/dist/ToxicFrame-Setup-*.exe --clobber
           else
             gh release create "$TAG" warframe-tracker/dist/ToxicFrame-Setup-*.exe --title "ToxicFrame $TAG" --generate-notes $([[ "$TAG" == *-* ]] && echo --prerelease)
+          fi
+
+  tauri:
+    if: github.repository == 'ToxicFrame-WF/ToxicFrame' && contains(github.ref_name, '-tauri.')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: warframe-tracker/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable, 2026-12-01
+
+      - name: Rust tests and helper
+        shell: bash
+        run: |
+          (cd helper && cargo test --locked && cargo build --release --locked)
+          (cd warframe-tracker/src-tauri && cargo test --locked)
+
+      # tauri.conf.json takes its version from ../package.json; semver prereleases like 0.2.0-tauri.1 are accepted by NSIS
+      - name: Set version from tag
+        shell: bash
+        working-directory: warframe-tracker
+        run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+
+      - name: Lint and test
+        shell: bash
+        working-directory: warframe-tracker
+        run: |
+          npm ci
+          npm run lint
+          npm test
+
+      # the signing key goes to this step only (tauri build signs the updater files);
+      # optional: without it the build still works, just without updater signatures
+      - name: Build installer
+        shell: bash
+        working-directory: warframe-tracker
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri build
+
+      - name: Publish draft release
+        shell: bash
+        working-directory: warframe-tracker/src-tauri/target/release/bundle/nsis
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          files=(*-setup.exe)
+          exe="${files[0]}"
+          if [ -f "$exe.sig" ]; then
+            files+=("$exe.sig")
+            # updater manifest; the url points at the asset on this (draft) release
+            url="https://github.com/$REPO/releases/download/$TAG/$exe"
+            sig="$(cat "$exe.sig")"
+            node -e 'const [v,url,sig]=process.argv.slice(1);require("fs").writeFileSync("latest.json",JSON.stringify({version:v,notes:"ToxicFrame "+v,pub_date:new Date().toISOString(),platforms:{"windows-x86_64":{signature:sig,url}}},null,2))' "${TAG#v}" "$url" "$sig"
+            files+=(latest.json)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --draft --prerelease --title "ToxicFrame $TAG" --generate-notes
           fi

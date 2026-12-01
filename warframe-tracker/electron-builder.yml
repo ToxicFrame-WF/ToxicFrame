@@ -5,6 +5,7 @@ directories:
 files:
   # allowlist: only the built app ships (no dev notes, logs, screenshots)
   - 'out/**'
+  - '!out/renderer-tauri/**' # the Tauri build's renderer
   - 'resources/**'
   - 'package.json'
 asarUnpack:

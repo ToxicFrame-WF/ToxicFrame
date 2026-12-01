@@ -1,9 +1,12 @@
-// Catalog of every mastery-giving item, built once from @wfcd/items. The renderer joins this
+// Catalog of every mastery-giving item, built once from the browse.wf catalog. The renderer joins this
 // with the owned inventory (from the helper) to work out mastery rank, owned/mastered counts and
 // the best items left to rank up. All item-specific numbers live here so the renderer stays data-only.
 
-import { cdnImage, imageFor } from './browseIcons'
-import { wfcdItems } from './wfcdItems'
+import { fallbackImage, imageFor } from './browseIcons'
+import { onCatalogUpdated, peekCatalog } from './browseCatalog'
+import { loadRelics } from './gameData'
+import { cleanName, countsForMastery, vaultedItems } from './masteryCore'
+import { peekStarchart } from './starchart'
 
 // productCategory (the inventory section an item is stored under) -> mastery group.
 const FRAME_CATS = ['Suits', 'SpaceSuits', 'MechSuits']
@@ -33,18 +36,6 @@ export interface MasteryCatalog {
   nodes: { normal: number; steelPath: number }
 }
 
-interface RawMasterable {
-  uniqueName: string
-  name?: string
-  productCategory?: string
-  maxLevelCap?: number
-  imageName?: string
-  isPrime?: boolean
-  tradable?: boolean
-  vaulted?: boolean
-  masterable?: boolean
-}
-
 let cache: MasteryCatalog | null = null
 export const resetMasteryCache = (): void => {
   cache = null
@@ -56,40 +47,46 @@ function groupOf(pc: string): MasteryGroup {
   return 'weapon'
 }
 
+onCatalogUpdated(resetMasteryCache)
+
 export function getMasteryCatalog(): MasteryCatalog {
   if (cache) return cache
-
-  const all = wfcdItems() as unknown as RawMasterable[]
+  const catalog = peekCatalog()
   const items: MasteryItem[] = []
   const totals = { frame: 0, weapon: 0, companion: 0 }
+  const raw = Object.values(catalog?.items ?? {}).filter(
+    (i) => i.masterable && i.productCategory && countsForMastery(i.uniqueName)
+  )
+  const relics = loadRelics()
+  const vaulted = vaultedItems(
+    raw.filter((i) => i.isPrime).map((i) => cleanName(i.name)),
+    relics
+  )
 
-  for (const i of all) {
-    if (!i.masterable || !i.productCategory || !i.uniqueName) continue
-    const group = groupOf(i.productCategory)
+  for (const i of raw) {
+    const group = groupOf(i.productCategory!)
     // Necramechs rank to 40; so do Kuva/Tenet/Coda/Paracesis (maxLevelCap === 40).
     const maxRank = i.maxLevelCap === 40 || i.productCategory === 'MechSuits' ? 40 : 30
-    const pointsPerRank = group === 'weapon' ? 100 : 200
     items.push({
       uniqueName: i.uniqueName,
-      name: i.name ?? 'Unknown',
+      name: cleanName(i.name),
       group,
-      productCategory: i.productCategory,
+      productCategory: i.productCategory!,
       maxRank,
-      pointsPerRank,
-      imageName: imageFor(i.uniqueName, i.imageName),
-      imageFallback: cdnImage(i.imageName),
+      pointsPerRank: group === 'weapon' ? 100 : 200,
+      imageName: imageFor(i.uniqueName),
+      imageFallback: fallbackImage(i.uniqueName),
       isPrime: Boolean(i.isPrime),
       tradable: Boolean(i.tradable),
-      vaulted: Boolean(i.vaulted)
+      vaulted: vaulted.has(cleanName(i.name))
     })
     totals[group] += 1
   }
 
-  // Star chart node totals from the node list (nodeType 0 = regular mission node).
-  // Steel Path reuses the same nodes. Junctions and some event nodes are not counted here.
-  const nodes = wfcdItems(['Node']) as unknown as { nodeType?: number }[]
-  const normal = nodes.filter((n) => n.nodeType === 0).length
-
-  cache = { items, totals, nodes: { normal, steelPath: normal } }
-  return cache
+  // Regular star-chart nodes from ExportRegions; Steel Path reuses the same nodes.
+  const normal = peekStarchart()?.normalCount ?? 0
+  const result = { items, totals, nodes: { normal, steelPath: normal } }
+  // a result built before the catalog, relics or regions were there must not stick
+  if (catalog && relics.length && normal) cache = result
+  return result
 }

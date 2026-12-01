@@ -1,7 +1,7 @@
 import { useInventory } from '../hooks/useInventory'
 import SyndicateScreen from './SyndicateScreen'
 
-// Night City "Street Cred": how many syndicates you have maxed, and on click every syndicate with
+// Neo-Toxik "Street Cred": how many syndicates you have maxed, and on click every syndicate with
 // its rank and standing (inventory Affiliations). Names follow wiki.warframe.com/w/Syndicate.
 const NAMES: Record<string, string> = {
   SteelMeridianSyndicate: 'Steel Meridian',

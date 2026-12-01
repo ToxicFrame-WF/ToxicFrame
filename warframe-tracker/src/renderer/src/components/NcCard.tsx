@@ -1,4 +1,4 @@
-// Night City item card frame, taken from the Night City inventory card: a cyan name tab with a
+// Neo-Toxik item card frame, taken from the Neo-Toxik inventory card: a cyan name tab with a
 // slanted end above a cyan-framed box. The card inside keeps
 // its content; main.css drops its own frame and the name it shows (marked with "nc-name").
 export default function NcCard({

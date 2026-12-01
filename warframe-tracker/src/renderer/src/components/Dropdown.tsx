@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 // tag: a small green chip after the label in the list, e.g. "owned"
 export type DropdownOption = { value: string; label: string; disabled?: boolean; tag?: string }
 
-// Shared replacement for the native <select> (its OS popup does not match the Night City look).
+// Shared replacement for the native <select> (its OS popup does not match the Neo-Toxik look).
 export default function Dropdown({
   value,
   onChange,

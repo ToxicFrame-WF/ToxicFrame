@@ -4,7 +4,7 @@ import PlatIcon from './PlatIcon'
 import DucatIcon from './DucatIcon'
 import { missingCost } from '../sets'
 
-// "Enter Night City" inventory: the classic card grid, each card drawn as a terminal readout
+// "Enter Neo-Toxik" inventory: the classic card grid, each card drawn as a terminal readout
 // (cyan name tab, red frame, picture + details, market value, Inspect / Trade).
 
 const RED = '#ff4d5a'
@@ -15,7 +15,7 @@ const partsDone = (r: InvRow): number => (r.setParts ?? []).filter((p) => p.have
 const isComplete = (r: InvRow): boolean => !!r.setParts && partsDone(r) === r.setParts.length
 const GOLD = '#f3e600'
 
-export default function NightCityInventory({
+export default function NeoToxikInventory({
   rows,
   total,
   tabs,

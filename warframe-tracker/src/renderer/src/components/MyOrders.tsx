@@ -46,7 +46,7 @@ function categoryOf(tags: string[]): Cat {
 
 const COLS =
   'grid grid-cols-[minmax(0,1fr)_3.5rem_5rem_9rem_11rem_1.75rem_1.75rem] items-center gap-3 px-3'
-// nc-quiet: inside a Night City card every outlined button would turn red
+// nc-quiet: inside a Neo-Toxik card every outlined button would turn red
 const btn =
   'nc-quiet rounded-lg border border-slate-600 bg-slate-900/60 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800'
 

@@ -1,6 +1,4 @@
-import { app } from 'electron'
-import { join } from 'path'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
 import { wfmFetch } from './wfm'
 import { type ContractChange } from './contractInput'
 import { getWfmSlug, getWfmStatus, getWfmToken } from './wfmAccount'
@@ -55,13 +53,13 @@ interface RivenCatalog {
 const CATALOG_MAX_AGE = 7 * 24 * 60 * 60 * 1000
 const ASSETS = 'https://warframe.market/static/assets/'
 let catalog: Promise<RivenCatalog> | null = null
-const catalogFile = (): string => join(app.getPath('userData'), 'riven-catalog.json')
+const catalogFile = (): string => platform().dataPath('riven-catalog.json')
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 async function loadCatalog(): Promise<RivenCatalog> {
   try {
-    const saved = JSON.parse(readFileSync(catalogFile(), 'utf8')) as { at: number; c: RivenCatalog }
-    if (Date.now() - saved.at < CATALOG_MAX_AGE) return saved.c
+    const saved = await readJson<{ at: number; c: RivenCatalog }>(catalogFile())
+    if (saved && Date.now() - saved.at < CATALOG_MAX_AGE) return saved.c
   } catch {
     // nothing saved yet
   }
@@ -86,12 +84,9 @@ async function loadCatalog(): Promise<RivenCatalog> {
     // fall back to slugs
   }
   if (Object.keys(c.weapons).length && Object.keys(c.attrs).length) {
-    try {
-      writeFileSync(catalogFile() + '.tmp', JSON.stringify({ at: Date.now(), c }))
-      renameSync(catalogFile() + '.tmp', catalogFile())
-    } catch {
+    await writeJsonAtomic(catalogFile(), { at: Date.now(), c }).catch(() => {
       // not critical
-    }
+    })
   } else {
     catalog = null // incomplete: try again on the next load
   }
@@ -101,15 +96,11 @@ async function loadCatalog(): Promise<RivenCatalog> {
 export const getRivenCatalog = (): Promise<RivenCatalog> => (catalog ??= loadCatalog())
 
 // The last list loaded, shown at once when the tab opens while the live one downloads.
-const savedFile = (): string => join(app.getPath('userData'), 'contracts-saved.json')
-export function getSavedContracts(): ContractsResult | null {
+const savedFile = (): string => platform().dataPath('contracts-saved.json')
+export async function getSavedContracts(): Promise<ContractsResult | null> {
   try {
-    const s = JSON.parse(readFileSync(savedFile(), 'utf8')) as {
-      at: number
-      slug?: string
-      contracts: Contract[]
-    }
-    if (!s.slug || s.slug !== getWfmSlug()) return null // another account's list
+    const s = await readJson<{ at: number; slug?: string; contracts: Contract[] }>(savedFile())
+    if (!s || !s.slug || s.slug !== getWfmSlug()) return null // another account's list
     return { ok: true, contracts: s.contracts, savedAt: s.at }
   } catch {
     return null
@@ -200,12 +191,9 @@ export async function getMyContracts(): Promise<ContractsResult> {
         }
       })
     if (own)
-      try {
-        writeFileSync(savedFile() + '.tmp', JSON.stringify({ at: Date.now(), slug, contracts }))
-        renameSync(savedFile() + '.tmp', savedFile())
-      } catch {
+      await writeJsonAtomic(savedFile(), { at: Date.now(), slug, contracts }).catch(() => {
         // not critical: only makes the next opening faster
-      }
+      })
     return { ok: true, contracts }
   } catch {
     return { ok: false, contracts: [], error: 'Could not reach warframe.market.' }
@@ -220,6 +208,7 @@ export interface ContractActionResult {
 }
 
 async function write(method: string, path: string, body?: unknown): Promise<ContractActionResult> {
+  await getWfmStatus() // restores the saved login if needed
   const token = getWfmToken()
   if (!token) return { ok: false, error: 'Link your warframe.market account in Settings first.' }
   try {

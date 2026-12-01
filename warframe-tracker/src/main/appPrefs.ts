@@ -1,6 +1,4 @@
-import { app } from 'electron'
-import { join } from 'path'
-import { readFileSync, renameSync, writeFileSync } from 'fs'
+import { platform, readJson, writeJsonAtomic } from './platform/platform.ts'
 import type { NotifyConfig } from './notify'
 
 // Settings the main process needs before the page has loaded (window position, close warning).
@@ -45,17 +43,28 @@ const DEFAULTS: AppPrefs = {
 }
 let prefs: AppPrefs = { ...DEFAULTS }
 let loaded = false
-const file = (): string => join(app.getPath('userData'), 'app-prefs.json')
+let pending: Partial<AppPrefs> = {} // patches made before the file was read
+let loading: Promise<void> | null = null
+let writes: Promise<void> = Promise.resolve()
+const file = (): string => platform().dataPath('app-prefs.json')
+
+// Reads the saved prefs once. index.ts awaits this before anything calls getPrefs().
+export function loadPrefs(): Promise<void> {
+  loading ??= (async () => {
+    try {
+      prefs = { ...DEFAULTS, ...(await readJson<Partial<AppPrefs>>(file())) }
+    } catch {
+      // nothing saved yet, or unreadable: defaults (as before)
+    }
+    prefs = { ...prefs, ...pending }
+    loaded = true
+    if (Object.keys(pending).length) save()
+    pending = {}
+  })()
+  return loading
+}
 
 export function getPrefs(): AppPrefs {
-  if (!loaded) {
-    loaded = true
-    try {
-      prefs = { ...prefs, ...JSON.parse(readFileSync(file(), 'utf8')) }
-    } catch {
-      // nothing saved yet
-    }
-  }
   return prefs
 }
 
@@ -75,13 +84,19 @@ export function setPrefsFromRenderer(patch: unknown): void {
   setPrefs(ok as Partial<AppPrefs>)
 }
 
-export function setPrefs(patch: Partial<AppPrefs>): void {
-  prefs = { ...getPrefs(), ...patch }
-  try {
-    // temp file + rename, so a crash mid-write can't leave broken settings
-    writeFileSync(file() + '.tmp', JSON.stringify(prefs))
-    renameSync(file() + '.tmp', file())
-  } catch {
-    // not critical
-  }
+function save(): void {
+  const text = prefs // snapshot now; writes run in order
+  writes = writes.then(() => writeJsonAtomic(file(), text)).catch(() => {}) // not critical
 }
+
+// Before the load finished a patch is only remembered: writing now would put defaults over the file.
+export function setPrefs(patch: Partial<AppPrefs>): void {
+  prefs = { ...prefs, ...patch }
+  if (!loaded) {
+    pending = { ...pending, ...patch }
+    return
+  }
+  save()
+}
+
+export const flushPrefs = (): Promise<void> => writes

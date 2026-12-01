@@ -1,39 +1,71 @@
-import { app } from 'electron'
-import { join } from 'path'
-import { copyFileSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs'
-import { mergeDays, mergeTrades, parseAlecaFrame, removeImported } from './afImport'
-import { getStatsHistory, saveStatsHistory } from './statsHistory'
-import { localDay } from './statsMath'
+import { platform, readJson } from './platform/platform.ts'
+import { mergeDays, mergeTrades, parseAlecaFrame, removeImported } from './afImport.ts'
+import { getStatsHistory, loadStatsHistory, updateStatsHistory } from './statsHistory.ts'
+import { localDay } from './statsMath.ts'
 
 // Trades made through the app (the Sold button on My Orders), kept on disk for "Your trading".
 // warframe.market has no trade history to download, so this log is the only record.
+// Kept in memory after loadTradeLog(); every change is written to disk in order (atomic).
 import type { Trade } from './afImport'
 export type { Trade }
 
-const file = (): string => join(app.getPath('userData'), 'trade-log.json')
+const file = (): string => platform().dataPath('trade-log.json')
+const ordersFile = (): string => platform().dataPath('my-orders.json')
+const lastImportFile = (): string => platform().dataPath('last-import.json')
 
-export function getTrades(): Trade[] {
-  let text: string
+let trades: Trade[] = []
+let savedOrders: { at: number; orders: unknown[] } | null = null
+let loading: Promise<void> | null = null
+let loadError: unknown = null // locked, unreadable or broken: nothing may be saved over the real history
+let queue: Promise<unknown> = Promise.resolve()
+
+async function read(): Promise<void> {
   try {
-    text = readFileSync(file(), 'utf8')
+    const t = await readJson<unknown>(file()) // a broken file throws too, so nothing overwrites it
+    if (t !== null && !Array.isArray(t)) throw new Error('trade-log.json is not a list')
+    trades = (t as Trade[] | null) ?? []
+    loadError = null
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw e // locked or unreadable: an empty list here would be saved over the real history
+    loadError = e
   }
-  const t = JSON.parse(text) // a broken file throws too, so nothing overwrites it
-  if (!Array.isArray(t)) throw new Error('trade-log.json is not a list')
-  return t
+  try {
+    savedOrders = await readJson(ordersFile())
+  } catch {
+    savedOrders = null
+  }
 }
 
-export function addTrade(t: Trade): void {
-  saveTrades([...getTrades(), t])
+// Reads the files once (index.ts awaits this at startup); a failed read is tried again on the next call.
+export function loadTradeLog(): Promise<void> {
+  if (loadError) loading = null
+  loading ??= read()
+  return loading
+}
+
+export function getTrades(): Trade[] {
+  if (loadError) throw loadError
+  return trades
+}
+
+// Runs fn on the current log, then writes the result; one at a time, after the load.
+function updateTrades<R>(fn: (all: Trade[]) => { trades: Trade[]; result: R }): Promise<R> {
+  const job = queue.then(async () => {
+    await loadTradeLog()
+    if (loadError) throw loadError
+    const out = fn(trades)
+    await platform().writeTextAtomic(file(), JSON.stringify(out.trades))
+    trades = out.trades
+    return out.result
+  })
+  queue = job.catch(() => {})
+  return job
 }
 
 // The log file can be briefly locked: retry a few times before giving up.
 export async function saveTrade(t: Trade): Promise<boolean> {
   for (let i = 0; i < 4; i++) {
     try {
-      addTrade(t)
+      await updateTrades((all) => ({ trades: [...all, t], result: null }))
       return true
     } catch (e) {
       console.error('Could not save the trade:', e)
@@ -43,62 +75,57 @@ export async function saveTrade(t: Trade): Promise<boolean> {
   return false
 }
 
-export function saveTrades(all: Trade[]): void {
-  // temp file + rename, so a crash mid-write can't wipe the history
-  writeFileSync(file() + '.tmp', JSON.stringify(all))
-  renameSync(file() + '.tmp', file())
-}
-
 // Last good copy of your orders, shown at once while the fresh list loads.
-const ordersFile = (): string => join(app.getPath('userData'), 'my-orders.json')
 export function readSavedOrders<T>(): { at: number; orders: T[] } | null {
-  try {
-    return JSON.parse(readFileSync(ordersFile(), 'utf8'))
-  } catch {
-    return null
-  }
+  return savedOrders as { at: number; orders: T[] } | null
 }
 export function saveOrders<T>(orders: T[]): void {
-  try {
-    writeFileSync(ordersFile() + '.tmp', JSON.stringify({ at: Date.now(), orders }))
-    renameSync(ordersFile() + '.tmp', ordersFile())
-  } catch {
-    // only a cache
-  }
+  const next = { at: Date.now(), orders }
+  savedOrders = next
+  // only a cache; waits for the load so an early save is not overwritten by the old file
+  queue = queue
+    .then(() => platform().writeTextAtomic(ordersFile(), JSON.stringify(next)))
+    .catch(() => {})
 }
 
 // AlecaFrame JSON export -> stats history (gaps only) and trade log (new trades only).
 // Both files are copied to *.before-import-<time>.json first, so an import can be undone by hand.
-export function importAlecaFrame(text: string): { days: number; trades: number } {
+export async function importAlecaFrame(text: string): Promise<{ days: number; trades: number }> {
   const parsed = parseAlecaFrame(JSON.parse(text))
-  const statsFile = join(app.getPath('userData'), 'stats-history.json')
-  for (const f of [statsFile, file()])
-    if (existsSync(f)) copyFileSync(f, f.replace(/\.json$/, `.before-import-${Date.now()}.json`))
-  const stats = mergeDays(getStatsHistory(), parsed.days, localDay())
-  saveStatsHistory(stats.history)
-  const log = mergeTrades(getTrades(), parsed.trades)
-  saveTrades(log.trades)
+  await Promise.all([loadStatsHistory(), loadTradeLog()])
+  const p = platform()
+  const statsFile = p.dataPath('stats-history.json')
+  for (const f of [statsFile, file()]) {
+    const cur = await p.readText(f)
+    if (cur !== null)
+      await p.writeTextAtomic(f.replace(/\.json$/, `.before-import-${Date.now()}.json`), cur)
+  }
+  const stats = await updateStatsHistory((h) => {
+    const m = mergeDays(h, parsed.days, localDay())
+    return { history: m.history, result: m.added }
+  })
+  const added = await updateTrades((all) => {
+    const m = mergeTrades(all, parsed.trades)
+    return { trades: m.trades, result: m.added }
+  })
   // what this import added, so "Undo last import" can take out exactly that
-  writeFileSync(
+  await p.writeTextAtomic(
     lastImportFile(),
-    JSON.stringify({ at: Date.now(), days: stats.added, trades: log.added })
+    JSON.stringify({ at: Date.now(), days: stats, trades: added })
   )
-  return { days: stats.added.length, trades: log.added.length }
+  return { days: stats.length, trades: added.length }
 }
 
-const lastImportFile = (): string => join(app.getPath('userData'), 'last-import.json')
-
 // Removes what the last import added; days and trades recorded since are kept.
-export function undoLastImport(): { days: number; trades: number } | null {
-  if (!existsSync(lastImportFile())) return null
-  const added = JSON.parse(readFileSync(lastImportFile(), 'utf8')) as {
-    days: string[]
-    trades: number[]
-  }
-  const before = getTrades().length
-  const out = removeImported(getStatsHistory(), getTrades(), added)
-  saveStatsHistory(out.history)
-  saveTrades(out.trades)
-  unlinkSync(lastImportFile())
-  return { days: added.days.length, trades: before - out.trades.length }
+export async function undoLastImport(): Promise<{ days: number; trades: number } | null> {
+  const added = await readJson<{ days: string[]; trades: number[] }>(lastImportFile())
+  if (!added) return null
+  await Promise.all([loadStatsHistory(), loadTradeLog()])
+  const removed = await updateTrades((all) => {
+    const out = removeImported(getStatsHistory(), all, added)
+    return { trades: out.trades, result: { out, before: all.length } }
+  })
+  await updateStatsHistory(() => ({ history: removed.out.history, result: null }))
+  await platform().remove(lastImportFile())
+  return { days: added.days.length, trades: removed.before - removed.out.trades.length }
 }

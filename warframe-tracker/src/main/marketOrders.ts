@@ -22,9 +22,13 @@ export interface MyOrdersResult {
   savedAt?: number // set when this is the saved copy, not a fresh download
 }
 
-let known: MyOrder[] = readSavedOrders<MyOrder>()?.orders ?? []
-export function getSavedOrders(): MyOrdersResult | null {
-  const saved = readSavedOrders<MyOrder>()
+let known: MyOrder[] = []
+// Fills `known` from the saved copy; call once at startup (knownOrders() stays a sync getter).
+export async function loadKnownOrders(): Promise<void> {
+  known = (await readSavedOrders<MyOrder>())?.orders ?? []
+}
+export async function getSavedOrders(): Promise<MyOrdersResult | null> {
+  const saved = await readSavedOrders<MyOrder>()
   return saved ? { ok: true, orders: saved.orders, savedAt: saved.at } : null
 }
 export interface TopOrder {
@@ -92,7 +96,7 @@ export async function getMyOrders(): Promise<MyOrdersResult> {
       rank: typeof o.rank === 'number' ? o.rank : undefined
     }))
     known = orders
-    saveOrders(orders)
+    await saveOrders(orders)
     return { ok: true, orders }
   } catch {
     return { ok: false, orders: [], error: 'Could not reach warframe.market.' }
@@ -228,7 +232,7 @@ export async function closeOrder(
       })
     o.quantity -= qty
     known = known.filter((k) => k.quantity > 0)
-    saveOrders(known)
+    await saveOrders(known)
     // the close did happen, so stay ok:true; the message tells the user the log missed it
     if (!logged)
       return { ok: true, error: 'Closed, but the sale could not be saved to the trade log.' }

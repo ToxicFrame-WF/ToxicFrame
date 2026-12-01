@@ -119,9 +119,9 @@ const DEFAULTS: Settings = {
   arbReminders: []
 }
 
-// Night City is the only look; main.css keys its styles on data-mode="nightcity".
+// Neo-Toxik is the only look; main.css keys its styles on data-mode="neotoxik".
 function applyTheme(): void {
-  document.documentElement.dataset.mode = 'nightcity'
+  document.documentElement.dataset.mode = 'neotoxik'
 }
 
 // keep a saved value only when its type matches the default (a hand-edited or imported file can't crash the app)

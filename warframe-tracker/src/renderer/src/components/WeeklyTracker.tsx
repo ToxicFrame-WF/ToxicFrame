@@ -37,7 +37,7 @@ export default function WeeklyTracker({
 }: {
   editing: boolean
   setEditing: (f: (e: boolean) => boolean) => void
-  headerButton: boolean // Night City: the Customize button sits in the screen header instead
+  headerButton: boolean // Neo-Toxik: the Customize button sits in the screen header instead
 }): React.JSX.Element {
   const inv = useInventory()
   const now = useNow(60_000) // only the week key needs it; the countdown ticks itself
@@ -553,7 +553,7 @@ function ThisWeek({ pulsesLeft }: { pulsesLeft: number }): React.JSX.Element | n
   )
 }
 
-// An on/off switch: a 44x24 pill that slides, cyan when on. No `border` class, since Night City
+// An on/off switch: a 44x24 pill that slides, cyan when on. No `border` class, since Neo-Toxik
 // paints bordered buttons inside cards red.
 function Switch({
   on,

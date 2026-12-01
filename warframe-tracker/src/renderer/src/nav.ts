@@ -1,4 +1,4 @@
-// Sidebar / top-bar navigation entries, shared by Sidebar (Release) and TopNav (Night City).
+// Sidebar / top-bar navigation entries, shared by Sidebar (Release) and TopNav (Neo-Toxik).
 export interface NavItem {
   id: string
   label: string

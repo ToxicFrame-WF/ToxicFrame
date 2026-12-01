@@ -1,3 +1,5 @@
+// first: other modules call window.api while they load (e.g. clock.ts)
+import './platform/tauri-api'
 import './assets/main.css'
 
 import { StrictMode } from 'react'

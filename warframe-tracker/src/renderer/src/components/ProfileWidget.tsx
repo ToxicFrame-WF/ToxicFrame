@@ -37,7 +37,7 @@ function Tile({
   )
 }
 
-// trigger: custom content for the opening button (Night City's top-bar mastery rank); the card
+// trigger: custom content for the opening button (Neo-Toxik's top-bar mastery rank); the card
 // then opens below it instead of to the right.
 export default function ProfileWidget({
   trigger
@@ -157,7 +157,7 @@ export default function ProfileWidget({
           ref={btnRef}
           onClick={toggle}
           className="cursor-pointer"
-          // undo the Night City button look (frame, capitals) so it matches Street Cred beside it
+          // undo the Neo-Toxik button look (frame, capitals) so it matches Street Cred beside it
           style={{
             border: 0,
             background: 'none',

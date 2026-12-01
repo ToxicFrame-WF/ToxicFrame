@@ -391,8 +391,15 @@ export default function SettingsDialog({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const downloadSettings = (): void => {
-    const url = URL.createObjectURL(new Blob([exportSettings()], { type: 'application/json' }))
+  const downloadSettings = async (): Promise<void> => {
+    // notifications live in the main process; the webhook never reaches the page, so it isn't exported
+    const { routes, templates, chatOnlyBackground } = await window.api.getNotifyConfig()
+    const text = JSON.stringify(
+      { ...JSON.parse(exportSettings()), notify: { routes, templates, chatOnlyBackground } },
+      null,
+      2
+    )
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url
     a.download = 'toxicframe-settings.json'
@@ -403,12 +410,23 @@ export default function SettingsDialog({
   const onImport = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0]
     if (!file) return
-    setMessage(
-      importSettings(await file.text())
-        ? 'Settings imported.'
-        : 'That file is not a valid settings file.'
-    )
+    const text = await file.text()
     e.target.value = ''
+    if (!importSettings(text)) return setMessage('That file is not a valid settings file.')
+    const n = (JSON.parse(text) as { notify?: Record<string, unknown> }).notify
+    if (n && typeof n === 'object') {
+      const chat = (n.templates as { chat?: unknown } | undefined)?.chat
+      // routes are filtered to known kinds by the main process
+      await window.api.setNotifyConfig({
+        routes: typeof n.routes === 'object' && n.routes ? n.routes : undefined,
+        templates: typeof chat === 'string' ? { chat } : undefined,
+        chatOnlyBackground:
+          typeof n.chatOnlyBackground === 'boolean' ? n.chatOnlyBackground : undefined
+      })
+    }
+    setMessage(
+      n ? 'Settings imported. Re-enter the Discord webhook if you use one.' : 'Settings imported.'
+    )
   }
 
   const btn =

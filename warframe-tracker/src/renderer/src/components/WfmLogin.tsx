@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 // Sign-in window for warframe.market, shown on top of the settings dialog.
 export default function WfmLogin({
@@ -38,9 +39,10 @@ export default function WfmLogin({
   const input =
     'w-full rounded-lg bg-slate-900 px-3 py-2.5 text-sm outline-none ring-1 ring-slate-600 focus:ring-violet-400'
 
-  return (
+  // portal to body: outside the clipped page panel and the `main > div` page background
+  return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-6"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-6"
       onClick={onClose}
     >
       <div
@@ -108,6 +110,7 @@ export default function WfmLogin({
           login token is kept, encrypted by your operating system.
         </p>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

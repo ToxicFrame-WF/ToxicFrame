@@ -1,4 +1,4 @@
-import { net } from 'electron'
+import { platform } from './platform/platform'
 import { parseAcrithis } from './wikiText'
 
 // Acrithis's weekly wares are random; players report them on the wiki each week. Read that page:
@@ -15,7 +15,7 @@ export function getAcrithisWares(): Promise<Wares> {
 async function load(): Promise<Wares> {
   loadedAt = Date.now()
   try {
-    const res = await net.fetch(
+    const res = await platform().fetch(
       'https://wiki.warframe.com/w/Acrithis/Current_Offerings?action=raw',
       { headers: { 'User-Agent': 'ToxicFrame/0.1' } }
     )
