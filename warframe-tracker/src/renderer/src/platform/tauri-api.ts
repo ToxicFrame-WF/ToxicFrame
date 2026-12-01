@@ -198,7 +198,10 @@ ported.checkForUpdates = async (): Promise<UpdateResult> => {
 if ('__TAURI_INTERNALS__' in window && getCurrentWindow().label === 'main') {
   let closing = false
   void getCurrentWindow().onCloseRequested((e) => {
-    if (!closeWarning || closeToTray) return // with the tray on, Rust just hides the window
+    // Tauri's onCloseRequested destroys the window unless prevented: with the tray on,
+    // prevent it and let Rust hide the window instead
+    if (closeToTray) return e.preventDefault()
+    if (!closeWarning) return
     e.preventDefault()
     if (closing) return // a second click while the box is open
     closing = true
