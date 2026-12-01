@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerHooks } from 'node:module'
+import { mockExports } from './mockExports.ts'
 
-mock.module('electron', { namedExports: { app: { getPath: () => tmpdir() } } })
+mock.module('electron', mockExports({ app: { getPath: () => tmpdir() } }))
 registerHooks({
   resolve: (spec, ctx, next) => {
     try {

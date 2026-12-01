@@ -2,6 +2,7 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'module'
 import { EventEmitter } from 'events'
+import { mockExports } from './mockExports.ts'
 
 // fake PowerShell for the Electron wrapper: records writes, can emit EPIPE on stdin
 const writes: string[] = []
@@ -9,26 +10,28 @@ const stdin = Object.assign(new EventEmitter(), { write: (l: string) => writes.p
 const out = new EventEmitter() as EventEmitter & { setEncoding: () => void }
 out.setEncoding = () => undefined
 const proc = Object.assign(new EventEmitter(), { stdin, stdout: out, kill: () => undefined })
-mock.module('child_process', {
-  namedExports: {
+mock.module(
+  'child_process',
+  mockExports({
     execFile: () => undefined,
     spawn: () => {
       setImmediate(() => out.emit('data', '{"ready":true}\n'))
       return proc
     }
-  }
-})
-mock.module('electron', {
-  namedExports: {
+  })
+)
+mock.module(
+  'electron',
+  mockExports({
     app: { getPath: () => process.env.TEMP ?? '/tmp' },
     BrowserWindow: class {},
     desktopCapturer: {},
     globalShortcut: {},
     nativeImage: {},
     screen: {}
-  }
-})
-mock.module('@electron-toolkit/utils', { namedExports: { is: { dev: false } } })
+  })
+)
+mock.module('@electron-toolkit/utils', mockExports({ is: { dev: false } }))
 
 registerHooks({
   resolve: (spec, ctx, next) => {
