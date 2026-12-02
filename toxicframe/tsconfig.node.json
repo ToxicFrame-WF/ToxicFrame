@@ -1,0 +1,38 @@
+{
+  "include": [
+    "vite.tauri.config.mts",
+    "src/backend/**/*",
+    // renderer logic files the backend imports (shared, no React)
+    "src/renderer/src/hotkeys.ts",
+    "src/renderer/src/itemLookup.ts",
+    "src/renderer/src/localDay.ts",
+    "src/renderer/src/marketTools.ts",
+    "src/renderer/src/rivenFair.ts",
+    "src/renderer/src/rivenFilter.ts",
+    "src/renderer/src/rivenPlan.ts",
+    "src/renderer/src/rivens.ts",
+    "src/renderer/src/tradeStats.ts",
+    "src/renderer/src/api.d.ts"
+  ],
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "sourceMap": false,
+    "strict": true,
+    "jsx": "preserve",
+    "esModuleInterop": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitAny": false,
+    "noImplicitReturns": true,
+    "composite": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  }
+}

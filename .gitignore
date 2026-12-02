@@ -1,7 +1,7 @@
 node_modules/
 out/
 dist/
-helper/target/
+
 *.tsbuildinfo
 .eslintcache
 *.log
@@ -14,7 +14,7 @@ scan_results.txt
 
 
 # real game screenshot with other players' names
-warframe-tracker/tests/fixtures/reward-screen-*.png
+toxicframe/tests/fixtures/reward-screen-*.png
 
 # Tauri spike build output
 .scratch/tauri/spike/src-tauri/target/
@@ -24,5 +24,5 @@ warframe-tracker/tests/fixtures/reward-screen-*.png
 .scratch/tauri/nc-snapshot/
 .scratch/tauri/spike/ui/nc-stats.html
 .scratch/tauri/spike/selftest.json
-warframe-tracker/src-tauri/target/
-warframe-tracker/src-tauri/gen/
+toxicframe/src-tauri/target/
+toxicframe/src-tauri/gen/

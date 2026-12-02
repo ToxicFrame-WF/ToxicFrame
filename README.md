@@ -15,7 +15,7 @@ As with any third-party tool, **use it at your own risk**. ToxicFrame is not aff
 
 What the app touches, so you can judge for yourself (all code is in this repo):
 
-- **The inventory helper** (`helper/`, Rust) opens the Warframe process **read-only**, finds your session string in memory and uses it for one thing: requesting your own inventory from Warframe's official API. It never writes to game memory, never injects anything, and the session string is never saved, logged or sent anywhere else.
+- **The inventory helper** (`toxicframe/src-tauri/helper/`, Rust) opens the Warframe process **read-only**, finds your session string in memory and uses it for one thing: requesting your own inventory from Warframe's official API. It never writes to game memory, never injects anything, and the session string is never saved, logged or sent anywhere else.
 - **Manual inventory updates**: if you want the helper to never run on its own, turn this on (you choose it on first start, or later in Settings). It then only runs when you press Refresh.
 - **EE.log**: the app reads Warframe's log file from disk to notice trades and mission events.
 - **warframe.market**: if you sign in, the login token is stored encrypted on your PC (Electron `safeStorage`). Your password is never saved.
@@ -27,7 +27,7 @@ Needs Node.js, npm and Rust (Windows).
 
 ```bash
 cd helper && cargo build --release
-cd ../warframe-tracker
+cd ../toxicframe
 npm install
 npm run dev          # run the app
 npm run build:win    # Windows installer
