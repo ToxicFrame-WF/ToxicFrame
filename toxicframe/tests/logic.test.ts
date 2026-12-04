@@ -304,7 +304,25 @@ test('spliced traits get a value and a name part', () => {
   assert.equal(rivenName(r, { WeaponCritDamageMod: ['acri', 'tis'] }), 'Calitis')
 })
 
-import { cetusCycle, vallisCycle, duviriCycle, prettyPath } from '../src/backend/worldMath.ts'
+import {
+  cetusCycle,
+  vallisCycle,
+  duviriCycle,
+  prettyPath,
+  archonBoss
+} from '../src/backend/worldMath.ts'
+import { archonShardColour } from '../src/renderer/src/weekly.ts'
+
+test('archon boss from LiteSorties maps to the shard colour', () => {
+  assert.equal(archonBoss('SORTIE_BOSS_AMAR'), 'Amar')
+  assert.equal(archonBoss('SORTIE_BOSS_BOREAL'), 'Boreal')
+  assert.equal(archonBoss('SORTIE_BOSS_X'), undefined)
+  assert.equal(archonBoss(undefined), undefined)
+  assert.equal(archonShardColour('Amar'), 'Crimson')
+  assert.equal(archonShardColour('Nira'), 'Amber')
+  assert.equal(archonShardColour('Boreal'), 'Azure')
+  assert.equal(archonShardColour(undefined), 'Crimson')
+})
 test('world cycles', () => {
   const end = Date.UTC(2026, 0, 1, 12)
   assert.equal(cetusCycle(end, end - 60 * 60000).state, 'day')
@@ -1013,7 +1031,7 @@ test('new items: only increases count, and selling lowers the baseline', () => {
   const base = { stock: 1, blade: 2 }
   assert.deepEqual(newCopies(base, { stock: 2, blade: 2, relic: 3 }), { stock: 1, relic: 3 })
   // sold both blades, then got one back: that one is new
-  const lowered = lowerBaseline(base, { stock: 1, blade: 0 })
+  const lowered = lowerBaseline(base, { stock: 1 }) // items owned 0 times are not in the counts
   assert.deepEqual(lowered, { stock: 1 })
   assert.deepEqual(newCopies(lowered, { stock: 1, blade: 1 }), { blade: 1 })
 })
@@ -2182,7 +2200,7 @@ test('attackModes: one mode per attack, else a single mode from the top-level st
   const { attackModes } = await import('../src/backend/weaponStats.ts')
   const two = attackModes(
     [
-      { name: 'Impact', crit_chance: 32, damage: { impact: 35 } },
+      { name: 'Impact', crit: 32, damage: { impact: 35 } },
       { name: 'Explosion', damage: { slash: 8.8 } },
       { name: 'Empty', damage: {} }
     ],
@@ -2237,6 +2255,17 @@ test('applySnapshot keeps mr and completion already on the day', () => {
   assert.equal(h.days.d.mr, 30)
   assert.equal(h.days.d.completion, 55)
   assert.equal(h.days.d.platinum, 9)
+})
+
+test('applySnapshot records Steel Essence and Kuva; old days without them stay valid', () => {
+  const bal = { platinum: 1, credits: 2, ducats: 3, endo: 4, aya: 5, vitus: 6 }
+  const old = { days: { d: { ...bal, relicsOpened: 0 } } }
+  const same = applySnapshot(old, 'd', { ...bal, platinum: 2 }, 10)
+  assert.equal(same.days.d.steelEssence, undefined)
+  const h = applySnapshot(old, 'e', { ...bal, steelEssence: 7, kuva: 8 }, 10)
+  assert.equal(h.days.e.steelEssence, 7)
+  assert.equal(h.days.e.kuva, 8)
+  assert.equal(h.days.d.kuva, undefined)
 })
 
 test('toAlecaFrame buckets a 00:30 local trade on its local day', async () => {

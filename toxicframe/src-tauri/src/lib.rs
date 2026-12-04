@@ -10,7 +10,7 @@ mod tray;
 mod updates;
 mod wsbridge;
 
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 pub fn run() {
@@ -53,6 +53,8 @@ pub fn run() {
             screen::capture_area,
             screen::shot_box,
             screen::shot_release,
+            screen::overlay_open,
+            screen::overlay_close,
             screen::overlay_show,
             screen::foreground_window,
             procs::proc_running,
@@ -69,20 +71,7 @@ pub fn run() {
         .manage(ocr::OcrProc::default())
         .manage(updates::Pending::default())
         .setup(|app| {
-            // Built in code, not tauri.conf.json: a transparent window declared in the config
-            // clashes with the other config windows' WebView2 environment (error 0x8007139F).
-            WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html#overlay".into()))
-                .title("ToxicFrame overlay")
-                .inner_size(400.0, 300.0)
-                .visible(false)
-                .transparent(true)
-                .decorations(false)
-                // Windows draws a 1px border + shadow around undecorated windows (the grey frame)
-                .shadow(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .focused(false)
-                .build()?;
+            // the overlay window is made only while Warframe runs (backend overlay.ts)
             // fallback if the page never shows the main window (failed to load)
             let handle = app.handle().clone();
             std::thread::spawn(move || {

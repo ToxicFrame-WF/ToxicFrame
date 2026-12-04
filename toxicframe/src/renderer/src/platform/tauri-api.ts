@@ -226,14 +226,18 @@ if ('__TAURI_INTERNALS__' in window && getCurrentWindow().label === 'main') {
     if (url) open(String(url))
     return null
   }
-  document.addEventListener('click', (e) => {
-    const a = (e.target as Element | null)?.closest?.(
-      'a[target="_blank"]'
-    ) as HTMLAnchorElement | null
-    if (!a) return
-    e.preventDefault()
-    open(a.href)
-  })
+  document.addEventListener(
+    'click',
+    (e) => {
+      const a = (e.target as Element | null)?.closest?.(
+        'a[target="_blank"]'
+      ) as HTMLAnchorElement | null
+      if (!a) return
+      e.preventDefault()
+      open(a.href)
+    },
+    true
+  ) // capture: runs even when a component stops the click from bubbling
 }
 
 const FIRE_AND_FORGET = new Set<string>([])

@@ -82,9 +82,20 @@ const toDisplay = (m: Monitor): DisplayInfo => ({
 })
 
 let shotN = 0
-let overlayWin: Promise<WebviewWindow | null> | undefined
-const ow = (): Promise<WebviewWindow | null> => (overlayWin ??= WebviewWindow.getByLabel('overlay'))
+// The overlay window comes and goes with the game: every call waits for the last open/close,
+// and looks the window up again (a cached handle would point at a closed one).
+let overlayOps: Promise<unknown> = Promise.resolve()
+const overlayOp = (f: () => Promise<unknown>): void => {
+  overlayOps = overlayOps.then(f).catch(() => {})
+}
+const ow = (): Promise<WebviewWindow | null> =>
+  overlayOps.then(() => WebviewWindow.getByLabel('overlay'))
 let placed = ''
+let lastBounds: DisplayInfo['bounds'] | undefined // re-applied to a newly made window
+const fitOverlay = async (w: WebviewWindow, b: DisplayInfo['bounds']): Promise<void> => {
+  await w.setPosition(new PhysicalPosition(b.x, b.y))
+  await w.setSize(new PhysicalSize(b.width, b.height))
+}
 
 // Our accelerator strings are Electron's; the plugin spells the numpad keys differently
 const accel = (a: string): string => a.replace(/(^|\+)num(\d)$/, '$1Numpad$2')
@@ -154,14 +165,17 @@ const tauriNative: Pick<
   },
   overlayWindow: {
     ensure() {
-      void ow()
-        .then(async (w) => {
-          await w?.setAlwaysOnTop(true)
-          await w?.setIgnoreCursorEvents(true)
-        })
-        .catch(() => {})
+      overlayOp(async () => {
+        const made = await invoke<boolean>('overlay_open')
+        const w = await WebviewWindow.getByLabel('overlay')
+        // a new window has the default size: cover the screen it was last placed on
+        if (made && w && lastBounds) await fitOverlay(w, lastBounds)
+        await w?.setAlwaysOnTop(true)
+        await w?.setIgnoreCursorEvents(true)
+      })
     },
-    show: () => void invoke('overlay_show').catch(() => {}), // SW_SHOWNOACTIVATE: never takes focus
+    // SW_SHOWNOACTIVATE: never takes focus
+    show: () => void overlayOps.then(() => invoke('overlay_show')).catch(() => {}),
     hide: () =>
       void ow()
         .then((w) => w?.hide())
@@ -173,19 +187,21 @@ const tauriNative: Pick<
     place(display) {
       const b = display.bounds
       const key = `${b.x},${b.y},${b.width},${b.height}`
+      lastBounds = b
       if (key === placed) return
       placed = key
       void ow()
         .then(async (w) => {
-          await w?.setPosition(new PhysicalPosition(b.x, b.y))
-          await w?.setSize(new PhysicalSize(b.width, b.height))
+          if (w) await fitOverlay(w, b)
+          else placed = '' // no window yet: ensure() places it
         })
         .catch(() => (placed = ''))
     },
     destroy: () =>
-      void ow()
-        .then((w) => w?.hide())
-        .catch(() => {}) // no close permission; hidden is enough
+      overlayOp(async () => {
+        await invoke('overlay_close')
+        placed = '' // lastBounds stays: the next window covers the same screen
+      })
   },
   hotkeys: {
     async register(a, cb) {

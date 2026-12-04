@@ -37,8 +37,7 @@ export const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Rivens',
     items: [
-      { id: 'rivens-unveiled', label: 'Unveiled stash', ready: true },
-      { id: 'rivens-veiled', label: 'Veiled stash', ready: true },
+      { id: 'rivens-unveiled', label: 'Stash', ready: true },
       { id: 'rivens-finder', label: 'Fixer', ready: true },
       { id: 'rivens-sniper', label: 'Contracts', ready: true }
     ]

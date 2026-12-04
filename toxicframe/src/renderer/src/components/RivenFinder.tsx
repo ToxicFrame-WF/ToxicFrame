@@ -767,7 +767,7 @@ export default function RivenFinder(): React.JSX.Element {
               </button>
               {/* same sort control as the Relic planner */}
               <Dropdown
-                label="Sort"
+                ariaLabel="Sort by"
                 value={sort}
                 onChange={(v) => setSort(v as 'match' | 'price' | 'deal')}
                 options={[
@@ -805,6 +805,13 @@ export default function RivenFinder(): React.JSX.Element {
               )}
               {odds && <> · rolling it yourself: {odds}</>}
             </p>
+            {rows.length === 0 && (
+              <p className="text-sm text-white/60">
+                {found.list.length === 0
+                  ? 'No similar rivens found on warframe.market'
+                  : 'No listing matches these filters.'}
+              </p>
+            )}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-3">
               {rows.map(({ l, m, deal }) => {
                 const grades = typeKey ? listingGrades(l, typeKey, data) : []

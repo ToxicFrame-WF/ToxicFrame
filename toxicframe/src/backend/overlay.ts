@@ -1,9 +1,9 @@
 // One see-through, always-on-top window over the game (borderless windowed only: exclusive
 // fullscreen draws over every other window). It is click-through until Ctrl+Tab makes it
 // clickable; that shortcut is only registered while a panel is showing.
-import { platform, type DisplayInfo } from './platform/platform'
-import { getPrefs, setPrefs } from './appPrefs'
-import { validateAccelerator } from '../renderer/src/hotkeys'
+import { platform, type DisplayInfo } from './platform/platform.ts'
+import { getPrefs, setPrefs } from './appPrefs.ts'
+import { validateAccelerator } from '../renderer/src/hotkeys.ts'
 
 export type OverlayPanel = 'recommend' | 'rewards' | 'riven'
 export interface OverlayState {
@@ -24,8 +24,23 @@ function push(): void {
   else w.hide()
 }
 
-// created hidden at startup so the first overlay shows instantly
-export const ensureWindow = (): void => platform().overlayWindow.ensure()
+// The window exists only while the game runs (even hidden, its webview costs ~70 MB); it is
+// made when the game starts, so the first panel still shows instantly.
+let windowOpen = false
+export function ensureWindow(): void {
+  windowOpen = true
+  platform().overlayWindow.ensure()
+}
+
+// Called with whether Warframe runs: opens the window, or closes it unless a panel is showing
+// (the Settings preview works without the game).
+export function syncOverlayWindow(gameUp: boolean): void {
+  if (gameUp && !windowOpen) ensureWindow()
+  else if (!gameUp && windowOpen && !state.panel) {
+    windowOpen = false
+    platform().overlayWindow.destroy()
+  }
+}
 
 export function showOverlay(panel: OverlayPanel, data?: unknown): void {
   state = { panel, interactive: false, data }
@@ -56,6 +71,7 @@ export function hideOverlay(panel?: OverlayPanel): void {
 
 export function destroyOverlay(): void {
   void platform().hotkeys.unregisterAll()
+  windowOpen = false
   platform().overlayWindow.destroy()
 }
 

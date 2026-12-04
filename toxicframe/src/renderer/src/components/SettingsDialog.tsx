@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react'
 import WfmLogin from './WfmLogin'
 import OverlayHotkeys from './overlay/OverlayHotkeys'
 import { CYCLES, cap } from '../cycleAlerts'
+import { KUVA_RESOURCE, NEW_ITEM_GROUPS } from '../newItems'
+import * as cache from '../apiCache'
+import { SearchBox } from './SearchBox'
 import {
   Refinement,
   exportSettings,
@@ -12,11 +15,12 @@ import {
   useSettings
 } from '../settings'
 
-export type Tab = 'general' | 'overlays' | 'notifications' | 'other'
+export type Tab = 'general' | 'overlays' | 'notifications' | 'newItems' | 'other'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'general', label: 'General' },
   { id: 'overlays', label: 'Overlays' },
   { id: 'notifications', label: 'Notifications' },
+  { id: 'newItems', label: 'New Items' },
   { id: 'other', label: 'Other' }
 ]
 
@@ -135,9 +139,8 @@ function OverlayPreview(): React.JSX.Element {
 
 function Notice({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="rounded-xl border border-dashed border-slate-600 p-6 text-sm text-slate-300">
-      {children}
-    </div>
+    // plain text: a rounded-xl box inside main turns into a framed NC panel
+    <p className="mb-2 px-1 text-sm text-slate-300">{children}</p>
   )
 }
 
@@ -153,6 +156,114 @@ const ROUTE_ROWS: [NotifyKind, string][] = [
 ]
 const ROUTE_COLS = ['windows', 'discord'] as const
 const inputCls = 'w-full rounded-lg bg-slate-900 px-3 py-2 text-sm ring-1 ring-slate-600'
+
+function NewItemsTab(): React.JSX.Element {
+  const hidden = useSettings().newItemsHidden
+  const set = (id: string, on: boolean): void =>
+    updateSettings({
+      newItemsHidden: on ? hidden.filter((h) => h !== id) : [...hidden, id]
+    })
+  return (
+    <Section title="New items">
+      <p className="mb-3 text-sm text-slate-300">
+        Choose what the &apos;new items found&apos; pop-up reports after a mission.
+      </p>
+      {NEW_ITEM_GROUPS.map((g) => {
+        const off = hidden.includes(`${g.id}:*`)
+        return (
+          <div key={g.id} className="flex items-start gap-x-5 py-1.5 text-sm">
+            <label className="flex w-36 shrink-0 items-center gap-2 font-semibold">
+              <input
+                type="checkbox"
+                checked={!off}
+                onChange={(e) => set(`${g.id}:*`, e.target.checked)}
+              />
+              {g.label}
+            </label>
+            {/* sub-ticks wrap in their own column, never under the group name */}
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              {g.subs.map((s) => (
+                <label key={s} className={`flex items-center gap-2 ${off ? 'opacity-40' : ''}`}>
+                  <input
+                    type="checkbox"
+                    disabled={off}
+                    checked={!hidden.includes(`${g.id}:${s}`)}
+                    onChange={(e) => set(`${g.id}:${s}`, e.target.checked)}
+                  />
+                  {s}
+                </label>
+              ))}
+              {g.id === 'resource' && <ResourceOnly />}
+            </div>
+          </div>
+        )
+      })}
+    </Section>
+  )
+}
+
+// "Track only": pick single resources; the list opens inline so the modal cannot clip it
+function ResourceOnly(): React.JSX.Element {
+  const only = useSettings().newItemsResourceOnly
+  const [catalog, setCatalog] = useState<{ uniqueName: string; name: string }[]>([])
+  const [adding, setAdding] = useState(false)
+  const [q, setQ] = useState('')
+  useEffect(() => {
+    void cache
+      .resourceCatalog()
+      .then((c) =>
+        setCatalog(
+          c.some((r) => r.uniqueName === KUVA_RESOURCE.uniqueName) ? c : [...c, KUVA_RESOURCE]
+        )
+      )
+  }, [])
+  const nameOf = (k: string): string => catalog.find((r) => r.uniqueName === k)?.name ?? k
+  const pick = (k: string): void => updateSettings({ newItemsResourceOnly: [...only, k] })
+  const shown = catalog
+    .filter((r) => !only.includes(r.uniqueName) && r.name.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      <span className="text-slate-300">Track only:</span>
+      {only.length === 0 && (
+        <span className="text-slate-400">all resources of the ticked types</span>
+      )}
+      {only.map((k) => (
+        <button
+          key={k}
+          onClick={() => updateSettings({ newItemsResourceOnly: only.filter((o) => o !== k) })}
+          className="rounded-lg border border-violet-400/60 bg-violet-600/30 px-2 py-0.5 text-xs"
+        >
+          {nameOf(k)} ×
+        </button>
+      ))}
+      <button
+        onClick={() => setAdding(!adding)}
+        className="rounded-lg border border-violet-400/60 px-2 py-0.5 text-xs text-violet-300"
+      >
+        + Add…
+      </button>
+      {adding && (
+        <div className="w-full max-w-sm rounded-lg border border-slate-600 bg-slate-900 p-2">
+          <SearchBox value={q} onChange={setQ} placeholder="Search resources" autoFocus />
+          <div className="mt-2 max-h-48 overflow-y-auto">
+            {shown.map((r) => (
+              <button
+                key={r.uniqueName}
+                onClick={() => pick(r.uniqueName)}
+                className="block w-full rounded px-2 py-1 text-left hover:bg-slate-800"
+                style={{ textTransform: 'none', letterSpacing: 'normal' }}
+              >
+                {r.name}
+              </button>
+            ))}
+            {shown.length === 0 && <div className="p-2 text-slate-400">No resources match.</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function NotificationsTab({ btn }: { btn: string }): React.JSX.Element {
   const [cfg, setCfg] = useState<NotifyConfigView | null>(null)
@@ -558,7 +669,7 @@ export default function SettingsDialog({
                 <Toggle
                   on={settings.loadAllItems}
                   onChange={(v) => updateSettings({ loadAllItems: v })}
-                  label="Load all items at once on the Foundry, Inventory and Relic pages (no 'Show more')"
+                  label="Load all items at once on the Foundry page (no 'Show more')"
                   hint="Can be slower on big lists"
                 />
                 <Toggle
@@ -759,6 +870,8 @@ export default function SettingsDialog({
           )}
 
           {tab === 'notifications' && <NotificationsTab btn={btn} />}
+
+          {tab === 'newItems' && <NewItemsTab />}
 
           {tab === 'other' && (
             <>

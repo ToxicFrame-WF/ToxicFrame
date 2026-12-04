@@ -4,7 +4,7 @@ import type { Drop } from './dropTablesParse'
 import type { WikiData } from './wikiLuaParse'
 import { slugFromName } from './marketSlug.ts'
 import { buildLookup, slugFor, type ItemLookup } from '../renderer/src/itemLookup.ts'
-import { WIKI_WARES } from './syndicateWares.ts'
+import type { Ware } from './wikiWaresParse.ts'
 import { BARO_MODS } from './baroMods.ts'
 import { WIKI_RESOURCES } from './wikiResources.ts'
 import { attackModes, type AttackMode } from './weaponStats.ts'
@@ -17,6 +17,7 @@ export interface Sources {
   modStats: Record<string, string[][]> | null
   lookup: ItemLookup | null
   image: (uniqueName: string) => string | undefined
+  wares?: () => Record<string, Ware[]> // peekWikiWares(): the wiki's vendor lists
   shops?: () => Record<string, { name: string; cost?: number; rank?: number }[]> // getSyndicateShop()
 }
 
@@ -34,6 +35,7 @@ export interface InvMeta {
   ducats?: number
   parent?: string // unique name of the item this part builds
   need?: number // how many that item's recipe uses
+  group?: 'Ayatan' | 'Fish' | 'Weapons' | 'Other' // misc only: for the New items filter
 }
 export type InventoryMeta = Record<string, InvMeta>
 
@@ -212,7 +214,15 @@ export function buildInventoryMeta(s: Sources): InventoryMeta {
       image: modImage(s, i),
       slug: slugOf(s, i.uniqueName, i.name),
       tradable: true,
-      isPrime: !!i.isPrime
+      isPrime: !!i.isPrime,
+      group:
+        i.category === 'Fish'
+          ? 'Fish'
+          : /^(Primary|Secondary|Melee)$/.test(i.category)
+            ? 'Weapons'
+            : /Ayatan/.test(i.name)
+              ? 'Ayatan'
+              : 'Other'
     }
   }
   return meta
@@ -264,22 +274,23 @@ export function buildModDetail(s: Sources, uniqueName: string): ModDetail | null
     .slice(0, 20)
   // vendors the drop data doesn't list: syndicate shops and Baro Ki'Teer (both from the wiki)
   const shopped = new Set<string>()
-  const addShop = (syndicate: string, cost: number, rank: number): void => {
+  const addShop = (syndicate: string, cost: number, rank: number, currency = 'standing'): void => {
     const location = `${syndicate} shop`
     if (shopped.has(location)) return
     shopped.add(location)
     drops.push({
       location,
       chance: 0,
-      note: `rank ${rank}, ${cost.toLocaleString('en-US')} standing`
+      note: `rank ${rank}, ${cost.toLocaleString('en-US')} ${currency}`
     })
   }
   for (const [syndicate, list] of Object.entries(s.shops?.() ?? {}))
     for (const w of list)
       if (w.name === m.name && w.cost !== undefined && w.rank !== undefined)
         addShop(syndicate, w.cost, w.rank)
-  for (const [syndicate, wares] of Object.entries(WIKI_WARES))
-    for (const [name, , cost, rank] of wares) if (name === m.name) addShop(syndicate, cost, rank)
+  for (const [syndicate, wares] of Object.entries(s.wares?.() ?? {}))
+    for (const [name, , cost, rank, , currency] of wares)
+      if (name === m.name) addShop(syndicate, cost, rank, currency)
   const baro = baroByName().get(m.name.toLowerCase())
   if (baro)
     drops.push({
@@ -406,7 +417,7 @@ export function buildItemDetail(s: Sources, uniqueName: string): ItemDetail | nu
     abilities: [],
     components: mapComponents(s, w.name, w),
     weapon: {
-      type: w.type ?? w.category, // the catalog has no rifle/pistol/bow kind
+      type: wk?.kind ?? w.type ?? w.category,
       mr: w.masteryReq,
       exilus: wk?.exilus,
       magazine: w.magazineSize,
@@ -417,8 +428,8 @@ export function buildItemDetail(s: Sources, uniqueName: string): ItemDetail | nu
       multishot: w.multishot,
       buildPrice: w.buildPrice,
       buildTime: w.buildTime,
-      // the catalog has one damage set per weapon, so one mode (no per-attack split)
-      modes: attackModes(undefined, {
+      // wiki attacks give one mode each; the catalog's single damage set is the fallback
+      modes: attackModes(wk?.attacks, {
         crit: w.criticalChance != null ? w.criticalChance * 100 : undefined,
         critMult: w.criticalMultiplier,
         status: w.procChance != null ? w.procChance * 100 : undefined,

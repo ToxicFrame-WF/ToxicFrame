@@ -35,7 +35,8 @@ import { useSettings } from './settings'
 import { usePersisted } from './hooks/usePersisted'
 
 function App(): React.JSX.Element {
-  const [page, setPage] = usePersisted('App.page', 'relics')
+  const [savedPage, setPage] = usePersisted('App.page', 'relics')
+  const page = savedPage === 'rivens-veiled' ? 'rivens-unveiled' : savedPage
   const [weeklyEditing, setWeeklyEditing] = useState(false)
   const [hideTrades, setHideTrades] = usePersisted('stats.hideTrades', false)
   const [tradePeriod, setTradePeriod] = usePersisted<Period>('Trading.period', 'all')
@@ -130,12 +131,11 @@ function App(): React.JSX.Element {
               {page === 'relics' && <RelicList />}
               {page === 'syndicates' && <SyndicatesPage />}
               {page === 'foundry' && <FoundryPage />}
-              {page === 'rivens-unveiled' && <RivensPage view="unveiled" />}
+              {page === 'rivens-unveiled' && <RivensPage />}
               {page === 'rivens-finder' && <RivenFinder />}
               {page === 'rivens-sniper' && (
                 <SniperPage onOpenSettings={() => setSettingsOpen('notifications')} />
               )}
-              {page === 'rivens-veiled' && <RivensPage view="veiled" />}
               {page === 'mastery' && <MasteryPage />}
               {page === 'inventory' && <InventoryPage />}
               {page === 'resource-inventory' && <ResourcePage />}

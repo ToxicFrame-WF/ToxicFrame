@@ -1,3 +1,4 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
@@ -265,12 +266,9 @@ function WarframeTab({
   const open = frames.find((x) => x.uniqueName === openId) ?? null
   const setOpen = (f: MasteryItem | null): void => setOpenId(f?.uniqueName ?? null)
   const [sort, setSort] = usePersisted<Sort>('ArchonShards.sort', 'most')
-  const [sortOpen, setSortOpen] = useState(false)
-  const nActive =
-    filters.colors.length +
-    filters.quality.length +
-    (filters.favOnly ? 1 : 0) +
-    (slot !== 'all' ? 1 : 0)
+  const [sortReverse, setSortReverse] = usePersisted('ArchonShards.sortReverse', false)
+  // the slot tabs (All / With shards / …) are their own row, not a filter
+  const nActive = filters.colors.length + filters.quality.length + (filters.favOnly ? 1 : 0)
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const filtered = frames.filter((f) => {
@@ -298,12 +296,12 @@ function WarframeTab({
       if (sort === 'regular') return l.filter((x) => !x.tau).length
       return l.length
     }
-    return sort === 'name'
-      ? filtered.sort((a, b) => a.name.localeCompare(b.name))
-      : filtered.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    if (sort === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name))
+    else filtered.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))
+    return sortReverse ? filtered.reverse() : filtered
     // byColor is rebuilt from shards on every render, so shards is the real dependency
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frames, slot, query, installed, shards, owned, sort, filters, masteryFavorites])
+  }, [frames, slot, query, installed, shards, owned, sort, sortReverse, filters, masteryFavorites])
 
   return (
     <>
@@ -331,37 +329,13 @@ function WarframeTab({
           onChange={setQuery}
           placeholder="Search Warframes, colors, or effects…"
         />
-        <div className="relative">
-          <button
-            onClick={() => setSortOpen(!sortOpen)}
-            className="flex min-w-48 items-center justify-between gap-3 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm font-semibold hover:bg-slate-800"
-          >
-            {SORTS.find(([k]) => k === sort)?.[1]}
-            <span className={`text-xs text-slate-400 transition ${sortOpen ? 'rotate-180' : ''}`}>
-              ⌄
-            </span>
-          </button>
-          {sortOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setSortOpen(false)} />
-              <div className="absolute left-0 top-full z-20 mt-1 w-full min-w-52 rounded-xl border border-slate-600 bg-slate-800 p-1.5 shadow-xl">
-                {SORTS.map(([k, label]) => (
-                  <button
-                    key={k}
-                    onClick={() => {
-                      setSort(k)
-                      setSortOpen(false)
-                    }}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${sort === k ? 'border border-violet-400/70 bg-slate-700/70 font-semibold text-white' : 'text-slate-200 hover:bg-slate-700/50'}`}
-                  >
-                    {label}
-                    {sort === k && <span className="text-slate-300">✓</span>}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+        <SortControl
+          reverse={sortReverse}
+          onReverse={setSortReverse}
+          value={sort}
+          onChange={(v) => setSort(v as typeof sort)}
+          options={SORTS.map(([k, label]) => ({ value: k, label }))}
+        />
         <FiltersButton
           open={showFilters}
           active={nActive > 0}

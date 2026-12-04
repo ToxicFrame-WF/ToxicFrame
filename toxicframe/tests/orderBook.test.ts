@@ -93,6 +93,20 @@ test('freshness: fresh entry reused, stale refetched, concurrent calls share one
   assert.equal(calls, 4)
 })
 
+test('failed refetch keeps the last known entry; no entry still rejects', async () => {
+  let fail = false
+  const book = createBook({
+    fetchTop: async () => {
+      if (fail) throw new Error('429')
+      return { sell: [o(10) as BookOrder], buy: [] }
+    }
+  })
+  const first = await book.get('a')
+  fail = true
+  assert.equal(await book.get('a', 0, { force: true }), first)
+  await assert.rejects(book.get('b'))
+})
+
 test('price: own order dropped before the top 5, median still rests on 5 orders', () => {
   const orders = [10, 11, 12, 13, 14, 15].map((p) =>
     o(p, 'ingame', { userSlug: p === 10 ? 'me' : 'u' })

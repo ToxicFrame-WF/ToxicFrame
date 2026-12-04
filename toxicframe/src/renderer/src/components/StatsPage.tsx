@@ -9,6 +9,7 @@ import { useInventory } from '../hooks/useInventory'
 import { useNow } from '../hooks/useWorldState'
 import { usePlanetIcons } from '../hooks/usePlanetIcons'
 import { useItemMeta } from '../hooks/useItemMeta'
+import { useGrowingList } from '../hooks/useGrowingList'
 import PlatIcon from './PlatIcon'
 import type { Trade, TradeStack } from '../tradeStats'
 import Pic from './Pic'
@@ -20,7 +21,17 @@ import { localDay } from '../localDay'
 // are not recorded yet.
 
 type Panel =
-  'days' | 'relics' | 'trades' | 'platinum' | 'ducats' | 'endo' | 'credits' | 'aya' | 'vitus'
+  | 'days'
+  | 'relics'
+  | 'trades'
+  | 'platinum'
+  | 'ducats'
+  | 'endo'
+  | 'credits'
+  | 'aya'
+  | 'vitus'
+  | 'steelEssence'
+  | 'kuva'
 type TradeTab = 'all' | 'sale' | 'purchase' | 'trade'
 
 const BALANCES: { id: Panel; label: string; icon: string }[] = [
@@ -29,7 +40,9 @@ const BALANCES: { id: Panel; label: string; icon: string }[] = [
   { id: 'endo', label: 'Endo', icon: '❂' },
   { id: 'credits', label: 'Credits', icon: '▤' },
   { id: 'aya', label: 'Aya', icon: '◊' },
-  { id: 'vitus', label: 'Vitus Essence', icon: '◇' }
+  { id: 'vitus', label: 'Vitus Essence', icon: '◇' },
+  { id: 'steelEssence', label: 'Steel Essence', icon: '◆' },
+  { id: 'kuva', label: 'Kuva', icon: '✦' }
 ]
 // The game's own picture for each currency (from the wiki); the old symbol shows until it loads.
 function CurrencyIcon({ id, glyph }: { id: string; glyph: string }): React.JSX.Element {
@@ -265,6 +278,11 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
         : dir * (a.at - b.at)
     )
   }, [tradesInRange, tradeTab, query, oldestFirst, tradeSort, nameOf])
+  // a new filtered list starts again from the first batch
+  const { limit: tradeLimit, sentinel: tradeSentinel } = useGrowingList(
+    shownTrades.length,
+    shownTrades
+  )
   const relicsTotal = inRange.reduce((n, d) => n + history[d].relicsOpened, 0)
   const lastRecord = Object.keys(history).sort().pop()
 
@@ -350,7 +368,7 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
                   <b>Balance history</b>
                   <span className="text-xs text-slate-300">Choose a graph</span>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                   {BALANCES.map((b) => (
                     <NcCard key={b.id} title={b.label} active={panel === b.id}>
                       <button
@@ -527,8 +545,8 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
                     ) : (
                       // balances are levels over time: a line chart, counts stay bars
                       <BalanceChart
-                        days={inRange}
-                        value={(d) => Number(history[d][panel as keyof DayStat] ?? 0)}
+                        days={inRange.filter((d) => history[d][panel as keyof DayStat] != null)}
+                        value={(d) => Number(history[d][panel as keyof DayStat])}
                         label={balance?.label ?? ''}
                       />
                     )}
@@ -592,7 +610,7 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
                 </div>
                 {shownTrades.length ? (
                   <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-                    {shownTrades.map((t) => (
+                    {shownTrades.slice(0, tradeLimit).map((t) => (
                       <TradeRow
                         key={`${t.at}-${t.itemId}-${t.name ?? ''}`}
                         t={t}
@@ -601,6 +619,7 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
                         iconByName={iconByName}
                       />
                     ))}
+                    <div ref={tradeSentinel} className="h-1" aria-hidden />
                   </ul>
                 ) : (
                   <div className="flex min-h-40 flex-1 items-center justify-center rounded-xl border border-dashed border-slate-600 p-4 text-center text-sm text-slate-300">

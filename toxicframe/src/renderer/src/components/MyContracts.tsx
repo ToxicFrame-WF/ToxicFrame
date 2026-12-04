@@ -1,8 +1,9 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
-import Dropdown from './Dropdown'
 import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useInventory } from '../hooks/useInventory'
 import { usePersisted } from '../hooks/usePersisted'
 import PlatIcon from './PlatIcon'
@@ -76,6 +77,7 @@ export default function MyContracts({
   const [reloadKey, setReloadKey] = useState(0)
   const [tab, setTab] = usePersisted<Tab>('MyContracts.tab', 'all')
   const [query, setQuery] = useState('')
+  const [sortReverse, setSortReverse] = usePersisted('MyContracts.sortReverse', false)
   const [sort, setSort] = usePersisted<Sort>('MyContracts.sort', 'name')
   const [showFilters, setShowFilters] = useState(false)
   const [kind, setKind] = useState<'all' | 'direct' | 'auction'>('all')
@@ -83,6 +85,7 @@ export default function MyContracts({
   const [onlyMissing, setOnlyMissing] = useState(false)
 
   const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkPos, setBulkPos] = useState({ top: 0, left: 0 }) // fixed menu spot under the button
   const [editing, setEditing] = useState<Contract | null>(null)
   const [listing, setListing] = useState(false)
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set())
@@ -198,8 +201,9 @@ export default function MyContracts({
       .getMyContracts()
       .then((r) => {
         fresh = true
-        // a failed download keeps showing the saved list
-        if (alive) setResult((cur) => (r.ok || !cur?.contracts.length ? r : cur))
+        // a failed download keeps showing the saved list, with the error
+        if (alive)
+          setResult((cur) => (r.ok || !cur?.contracts.length ? r : { ...cur, error: r.error }))
       })
       .catch(
         () =>
@@ -331,7 +335,7 @@ export default function MyContracts({
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return contracts
+    const list = contracts
       .filter((c) => tab === 'all' || c.rivenType === tab)
       .filter(
         (c) =>
@@ -352,7 +356,8 @@ export default function MyContracts({
               ? a.weapon.localeCompare(b.weapon)
               : `${a.weapon} ${a.name}`.localeCompare(`${b.weapon} ${b.name}`)
       )
-  }, [contracts, tab, query, kind, vis, onlyMissing, missingIds, sort])
+    return sortReverse ? list.reverse() : list
+  }, [contracts, tab, query, kind, vis, onlyMissing, missingIds, sort, sortReverse])
 
   if (result && !result.ok) {
     const needsLink =
@@ -375,75 +380,23 @@ export default function MyContracts({
 
   const filterCount = (kind !== 'all' ? 1 : 0) + (vis !== 'all' ? 1 : 0) + (onlyMissing ? 1 : 0)
 
+  // shown only after the saved copy has loaded, when the page frame's header is in the DOM
+  const savedHead = result?.savedAt ? document.querySelector('main .nc-screen-head') : null
   return (
     <div className="p-5 text-slate-100">
       {/* header */}
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-bold">My contracts</h1>
-        <div className="relative flex gap-2">
-          <button
-            onClick={() => setBulkOpen(!bulkOpen)}
-            disabled={!!bulkBusy}
-            className={`${btn} hover:bg-slate-800 disabled:opacity-50 ${bulkOpen ? 'border-violet-400' : ''}`}
-          >
-            ☰ Bulk actions
-          </button>
-          <button
-            onClick={() => setListing(true)}
-            className={`${btn} border-violet-400/50 hover:bg-slate-800`}
-          >
-            + List a Riven
-          </button>
-          {bulkOpen && (
-            <div className="absolute top-11 right-28 z-20 w-80 rounded-xl border border-slate-600 bg-slate-900 p-4 shadow-xl">
-              <div className="mb-1 flex items-center justify-between">
-                <b>All contracts</b>
-                <button
-                  onClick={() => setBulkOpen(false)}
-                  className="rounded-lg border border-slate-600 px-2 py-0.5 hover:bg-slate-800"
-                >
-                  ✕
-                </button>
-              </div>
-              <p className="mb-3 text-xs text-slate-400">
-                Includes listings outside your current filters
-              </p>
-              {/* the refs are only read when a button is clicked, not while rendering */}
-              {/* eslint-disable react-hooks/refs */}
-              {(
-                [
-                  ['◉ Show all contracts', '', () => bulkShow(true)],
-                  ['◌ Hide all contracts', '', () => bulkShow(false)],
-                  [
-                    '⚠ Remove missing Rivens',
-                    '',
-                    () =>
-                      bulkRemove(
-                        contracts.filter((c) => missingIds.has(c.id)),
-                        'missing contracts'
-                      )
-                  ],
-                  [
-                    '⌫ Remove all contracts',
-                    'text-red-400',
-                    () => bulkRemove(contracts, 'contracts')
-                  ]
-                ] as [string, string, () => Promise<void>][]
-              )
-                /* eslint-enable react-hooks/refs */
-                .map(([label, cls, run]) => (
-                  <button
-                    key={label}
-                    onClick={() => void run()}
-                    className={`flex w-full items-center justify-between py-2 text-sm hover:bg-slate-800 ${cls}`}
-                  >
-                    <span>{label}</span>
-                    <span>›</span>
-                  </button>
-                ))}
-            </div>
+        {/* top right of the shared page header, so the page below does not jump */}
+        {result?.savedAt &&
+          savedHead &&
+          createPortal(
+            <p className="ml-auto self-center text-xs text-amber-300">
+              {result.error ? `${result.error} ` : 'Updating… '}Showing your contracts as saved{' '}
+              {new Date(result.savedAt).toLocaleString()}.
+            </p>,
+            savedHead
           )}
-        </div>
       </div>
       {bulkBusy && <div className="mb-2 text-sm text-violet-300">{bulkBusy}</div>}
       {notice && (
@@ -463,17 +416,19 @@ export default function MyContracts({
               <div className="nc-name font-semibold">All contracts</div>
               <div className="text-xs text-slate-400">Summary of results below</div>
             </div>
-            <span>
+            <span className="flex items-center">
               <span className="rounded border border-violet-400/40 bg-violet-500/15 px-1.5 py-0.5 text-xs text-violet-200">
                 Direct sales
               </span>{' '}
-              <b className="ml-1 text-lg">{direct}</b>
+              <b className="ml-1 text-lg [text-box:trim-both_cap_alphabetic]">{direct}</b>
             </span>
-            <span>
+            <span className="flex items-center">
               <span className="rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-200">
                 Auctions
               </span>{' '}
-              <b className="ml-1 text-lg">{contracts.length - direct}</b>
+              <b className="ml-1 text-lg [text-box:trim-both_cap_alphabetic]">
+                {contracts.length - direct}
+              </b>
             </span>
             <span className="ml-auto text-slate-300">
               ◉ <b>{visibleCount}</b> visible, <b>{contracts.length - visibleCount}</b> hidden
@@ -514,9 +469,81 @@ export default function MyContracts({
             </button>
           ))}
         <div className="ml-auto flex items-center gap-2">
+          <button
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setBulkPos({ top: r.bottom + 4, left: r.left })
+              setBulkOpen(!bulkOpen)
+            }}
+            disabled={!!bulkBusy}
+            className={`${btn} hover:bg-slate-800 disabled:opacity-50 ${bulkOpen ? 'border-violet-400' : ''}`}
+          >
+            ☰ Bulk actions
+          </button>
+          <button
+            onClick={() => setListing(true)}
+            className={`${btn} border-violet-400/50 hover:bg-slate-800`}
+          >
+            + List a Riven
+          </button>
+          {bulkOpen &&
+            createPortal(
+              <section
+                style={{ position: 'fixed', top: bulkPos.top, left: bulkPos.left, zIndex: 10000 }}
+                className="w-80 rounded-lg border border-cyan-400/60 bg-[#170710] p-4 shadow-xl"
+              >
+                <div className="mb-1 flex items-center justify-between">
+                  <b>All contracts</b>
+                  <button
+                    onClick={() => setBulkOpen(false)}
+                    className="rounded-lg border border-slate-600 px-2 py-0.5 hover:bg-slate-800"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <p className="mb-3 text-xs text-slate-400">
+                  Includes listings outside your current filters
+                </p>
+                {/* the refs are only read when a button is clicked, not while rendering */}
+                {/* eslint-disable react-hooks/refs */}
+                {(
+                  [
+                    ['◉ Show all contracts', '', () => bulkShow(true)],
+                    ['◌ Hide all contracts', '', () => bulkShow(false)],
+                    [
+                      '⚠ Remove missing Rivens',
+                      '',
+                      () =>
+                        bulkRemove(
+                          contracts.filter((c) => missingIds.has(c.id)),
+                          'missing contracts'
+                        )
+                    ],
+                    [
+                      '⌫ Remove all contracts',
+                      'text-red-400',
+                      () => bulkRemove(contracts, 'contracts')
+                    ]
+                  ] as [string, string, () => Promise<void>][]
+                )
+                  /* eslint-enable react-hooks/refs */
+                  .map(([label, cls, run]) => (
+                    <button
+                      key={label}
+                      onClick={() => void run()}
+                      className={`flex w-full items-center justify-between py-2 text-sm hover:bg-slate-800 ${cls}`}
+                    >
+                      <span>{label}</span>
+                      <span>›</span>
+                    </button>
+                  ))}
+              </section>,
+              document.querySelector('main') ?? document.body
+            )}
           <SearchBox value={query} onChange={setQuery} className="w-52 !py-1.5" />
-          <Dropdown
-            label="Sort"
+          <SortControl
+            reverse={sortReverse}
+            onReverse={setSortReverse}
             value={sort}
             onChange={(v) => setSort(v as Sort)}
             options={[

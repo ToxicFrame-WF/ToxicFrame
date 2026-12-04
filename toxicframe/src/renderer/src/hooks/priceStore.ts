@@ -11,6 +11,13 @@ const failedAt = new Map<string, number>()
 const pending = new Set<string>()
 const listeners = new Set<() => void>()
 let version = 0
+// when each price last changed, so a card can re-render for its own prices only
+const changedAt = new Map<string, number>()
+let seq = 0
+function put(slug: string, v: PriceState): void {
+  prices.set(slug, v)
+  changedAt.set(slug, ++seq)
+}
 let timer: ReturnType<typeof setTimeout> | null = null
 
 // Batch UI updates so a burst of arriving prices re-renders at most 4 times a second.
@@ -32,9 +39,9 @@ function load(slug: string, force: boolean): void {
   const [itemSlug, rank] = slug.split('#')
   window.api
     .getPrice(itemSlug, force, rank !== undefined ? Number(rank) : undefined)
-    .then((r) => prices.set(slug, r))
+    .then((r) => put(slug, r))
     .catch(() => {
-      prices.set(slug, 'error')
+      if (!prices.has(slug)) put(slug, 'error') // keep the last known price
       failedAt.set(slug, Date.now())
     })
     .finally(() => {
@@ -47,7 +54,7 @@ function load(slug: string, force: boolean): void {
 export async function seedFromCache(): Promise<void> {
   try {
     for (const r of await window.api.getCachedPrices()) {
-      if (!prices.has(r.slug)) prices.set(r.slug, r)
+      if (!prices.has(r.slug)) put(r.slug, r)
     }
     emit()
   } catch {
@@ -57,7 +64,7 @@ export async function seedFromCache(): Promise<void> {
 
 // Prices that changed in the shared order cache (any window, any feature) arrive here.
 window.api?.onPriceUpdates((list) => {
-  for (const r of list) if (!pending.has(r.slug)) prices.set(r.slug, r)
+  for (const r of list) if (!pending.has(r.slug)) put(r.slug, r)
   emit()
 })
 
@@ -73,21 +80,29 @@ export function requestPrices(slugs: string[]): void {
 
 export function refreshPrice(slug: string): void {
   prices.delete(slug)
+  changedAt.set(slug, ++seq)
   pending.delete(slug)
   load(slug, true)
   emit()
 }
 
+const subscribe = (cb: () => void): (() => void) => {
+  listeners.add(cb)
+  return () => listeners.delete(cb)
+}
+const getPrice = (slug?: string): PriceState | undefined => (slug ? prices.get(slug) : undefined)
+
 export function usePriceStore(): {
   get: (slug?: string) => PriceState | undefined
   version: number
 } {
-  const v = useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb)
-      return () => listeners.delete(cb)
-    },
-    () => version
-  )
+  const v = useSyncExternalStore(subscribe, () => version)
   return { get: (slug) => (slug ? prices.get(slug) : undefined), version: v }
+}
+
+// One card's prices: it re-renders when one of `keys` changes, not for every price in the app.
+// The getter is the same function every time, so a memo'd card is not redrawn by its page.
+export function useOwnPrices(keys: string[]): (slug?: string) => PriceState | undefined {
+  useSyncExternalStore(subscribe, () => keys.map((k) => changedAt.get(k) ?? 0).join('|'))
+  return getPrice
 }

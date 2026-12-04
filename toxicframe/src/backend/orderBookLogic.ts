@@ -164,7 +164,10 @@ export function createBook(opts: BookOptions): {
               put(e)
               resolve(e)
             } catch (err) {
-              reject(err)
+              // a failed refresh (rate limit, timeout) keeps the last known orders instead of none
+              const last = entries.get(key)
+              if (last) resolve(last)
+              else reject(err)
             } finally {
               inFlight.delete(key)
             }

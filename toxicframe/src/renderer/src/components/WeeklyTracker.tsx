@@ -13,6 +13,7 @@ import {
   endgameStreak,
   teshinOffer,
   bird3Shard,
+  archonShardColour,
   FIXED_WARES,
   type Ware,
   weekKey,
@@ -42,6 +43,14 @@ export default function WeeklyTracker({
   const inv = useInventory()
   const now = useNow(60_000) // only the week key needs it; the countdown ticks itself
   const week = weekKey(now)
+  const archonBoss = useWorldState()?.archonBoss
+  // the two shard rows follow this week's colours
+  const icon = (id: string): string | undefined =>
+    id === 'archon'
+      ? `${archonShardColour(archonBoss)}ArchonShard.png`
+      : id === 'bird3'
+        ? `${bird3Shard(now).now}ArchonShard.png`
+        : ICON[id]
   const [hidden, setHidden] = usePersisted<string[]>('Weekly.hidden', [])
   const [custom, setCustom] = usePersisted<{ id: string; label: string }[]>('Weekly.custom', [])
   const [ticks, setTicks] = usePersisted<WeeklyTicks>('Weekly.ticks', { week, on: [], off: [] })
@@ -243,7 +252,7 @@ export default function WeeklyTracker({
                             />
                           )}
                           <Pic
-                            src={ICON[t.id] && `https://wiki.warframe.com/images/${ICON[t.id]}`}
+                            src={icon(t.id) && `https://wiki.warframe.com/images/${icon(t.id)}`}
                             size={28}
                             letter={t.label[0]}
                           />

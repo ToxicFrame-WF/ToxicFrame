@@ -1,5 +1,5 @@
 import { SearchBox } from './SearchBox'
-import Dropdown from './Dropdown'
+import SortControl from './SortControl'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
 import { useInventory } from '../hooks/useInventory'
@@ -10,13 +10,14 @@ import { usePersisted } from '../hooks/usePersisted'
 import Pic from './Pic'
 import GradeBadge from './GradeBadge'
 import NcCard from './NcCard'
+import VeiledStash from './VeiledStash'
 import DrainPolarity from './DrainPolarity'
 
 // Trading > Rivens: your unveiled rivens (weapon, rank, MR, rerolls, stats) and veiled stacks.
 
 const GRADES: Grade[] = ['Perfect', 'Good', 'OK', 'Bad']
 
-export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): React.JSX.Element {
+export default function RivensPage(): React.JSX.Element {
   const inv = useInventory()
   const [weapons, setWeapons] = useState<Map<string, MasteryItem>>(new Map())
   const [query, setQuery] = useState('')
@@ -30,6 +31,7 @@ export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): R
   const [rules, setRules] = useState<Record<string, { good: string[]; neg: string[] }>>({})
   const [gradeFilter, setGradeFilter] = usePersisted<Grade | null>('RivensPage.grade', null)
   const [sort, setSort] = usePersisted<'name' | 'grade'>('RivensPage.sort', 'grade')
+  const [sortReverse, setSortReverse] = usePersisted('RivensPage.sortReverse', false)
   useEffect(() => {
     cache.masteryCatalog().then((c) =>
       // some rivens name the weapon's internal base class ("…/QuadShotgunBase" = Hek), so each
@@ -64,34 +66,16 @@ export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): R
           ? GRADES.indexOf(gradeOf(a) ?? 'Bad') - GRADES.indexOf(gradeOf(b) ?? 'Bad')
           : 0) || nameOf(a.weapon).localeCompare(nameOf(b.weapon))
     )
+  if (sortReverse) list.reverse()
 
   return (
     <div className="p-4 text-slate-100">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">
-          {view === 'unveiled' ? 'Unveiled stash' : 'Veiled stash'}
-        </h1>
-        <span className={`text-sm text-slate-400 ${view === 'unveiled' ? 'hidden' : ''}`}>
-          {view === 'unveiled'
-            ? `${unveiled.length} rivens`
-            : `${veiled.reduce((n, v) => n + v.count, 0)} veiled rivens`}
-        </span>
+        <h1 className="text-2xl font-bold">Stash</h1>
       </div>
 
       {!inv.data ? (
         <p className="text-sm text-slate-400">Load your inventory to see your rivens.</p>
-      ) : view === 'veiled' ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
-          {veiled.map((v) => (
-            <NcCard key={v.type} title={`${v.type} riven`}>
-              <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-3">
-                <span className="nc-name font-semibold">{v.type} riven</span>
-                <span className="text-lg font-bold text-violet-300">×{v.count}</span>
-              </div>
-            </NcCard>
-          ))}
-          {veiled.length === 0 && <p className="text-sm text-slate-400">No veiled rivens.</p>}
-        </div>
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -101,6 +85,7 @@ export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): R
               placeholder="Search weapon, type or stat"
               className="w-full max-w-sm"
             />
+            <VeiledStash veiled={veiled} />
             <div className="flex gap-1 text-sm" role="group" aria-label="Grade">
               {GRADES.map((g) => (
                 <button
@@ -115,17 +100,16 @@ export default function RivensPage({ view }: { view: 'unveiled' | 'veiled' }): R
               ))}
             </div>
             <span className="ml-auto text-sm text-slate-400">{unveiled.length} rivens</span>
-            <label className="flex items-center gap-2 text-sm text-slate-400">
-              Sort
-              <Dropdown
-                value={sort}
-                onChange={(v) => setSort(v as 'name' | 'grade')}
-                options={[
-                  { value: 'grade', label: 'Riven grade' },
-                  { value: 'name', label: 'Weapon name' }
-                ]}
-              />
-            </label>
+            <SortControl
+              reverse={sortReverse}
+              onReverse={setSortReverse}
+              value={sort}
+              onChange={(v) => setSort(v as 'name' | 'grade')}
+              options={[
+                { value: 'grade', label: 'Riven grade' },
+                { value: 'name', label: 'Weapon name' }
+              ]}
+            />
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-3">
             {list.map((r) => (

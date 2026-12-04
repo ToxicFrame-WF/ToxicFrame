@@ -1,3 +1,4 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -19,7 +20,8 @@ interface Shop {
   slug?: string
   kind: ShopKind
   card?: CardData
-  cost?: number // standing
+  cost?: number // standing, unless currency says otherwise
+  currency?: string
   rank?: number
   plat?: number | null
 }
@@ -194,11 +196,19 @@ function Section({
   )
 }
 
-// "Rank 3 · 20,000 standing", where the wiki list gave it
-const wareNote = (s: Shop): string =>
-  [s.rank != null ? `Rank ${s.rank}` : '', s.cost ? `${s.cost.toLocaleString()} standing` : '']
+// "Rank 3 · 20,000 standing" (Nightcap: "… Fergolyte"), where the wiki list gave it
+const wareNote = (s: Shop, value = false): string =>
+  [
+    s.rank != null ? `Rank ${s.rank}` : '',
+    s.cost ? `${s.cost.toLocaleString()} ${s.currency ?? 'standing'}` : '',
+    value && perK(s) != null ? `${perK(s)!.toFixed(perK(s)! < 1 ? 2 : 1)}p / 1k` : ''
+  ]
     .filter(Boolean)
     .join(' · ')
+
+// market plat per 1,000 standing (or the shop's own currency); null when unpriced or untradable
+const perK = (s: Shop): number | null =>
+  s.plat != null && s.cost ? (s.plat / s.cost) * 1000 : null
 
 // shop tabs with their wiki icons, in this order (only the ones the shop has are shown)
 const TABS: (readonly [ShopKind, string, string])[] = [
@@ -253,9 +263,14 @@ function ShopDialog({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+  const [sort, setSort] = useState<'plat' | 'perK'>('plat')
+  const [sortReverse, setSortReverse] = useState(false)
+  const byValue = sort === 'perK'
   const shown = items.filter(
     (s) => (tab === 'All' || s.kind === tab) && s.name.toLowerCase().includes(q.toLowerCase())
   )
+  if (byValue) shown.sort((a, b) => (perK(b) ?? -1) - (perK(a) ?? -1))
+  if (sortReverse) shown.reverse()
   const pricing = items.some((s) => s.slug && s.plat === undefined)
   return createPortal(
     <section
@@ -288,27 +303,40 @@ function ShopDialog({
                 Close
               </button>
             </div>
-            {kinds.length > 1 && (
-              <div className="flex flex-wrap gap-1" role="tablist">
-                {[['All', 'IconInfinity(xWhite).png', 'All'] as const, ...kinds].map(
-                  ([k, icon, label]) => (
-                    <button
-                      key={k}
-                      role="tab"
-                      aria-selected={tab === k}
-                      onClick={() => setTab(k)}
-                      className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${tab === k ? 'border-violet-400/60 bg-violet-500/20 text-white' : 'border-transparent text-slate-300 hover:bg-slate-800'}`}
-                    >
-                      <WikiIcon file={icon} title={label} color="currentColor" size={16} />
-                      {label}
-                      <span className="text-xs text-slate-400">
-                        {k === 'All' ? items.length : items.filter((s) => s.kind === k).length}
-                      </span>
-                    </button>
-                  )
-                )}
-              </div>
-            )}
+            <div className="flex items-start gap-3">
+              {kinds.length > 1 && (
+                <div className="flex flex-wrap gap-1" role="tablist">
+                  {[['All', 'IconInfinity(xWhite).png', 'All'] as const, ...kinds].map(
+                    ([k, icon, label]) => (
+                      <button
+                        key={k}
+                        role="tab"
+                        aria-selected={tab === k}
+                        onClick={() => setTab(k)}
+                        className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${tab === k ? 'border-violet-400/60 bg-violet-500/20 text-white' : 'border-transparent text-slate-300 hover:bg-slate-800'}`}
+                      >
+                        <WikiIcon file={icon} title={label} color="currentColor" size={16} />
+                        {label}
+                        <span className="text-xs text-slate-400">
+                          {k === 'All' ? items.length : items.filter((s) => s.kind === k).length}
+                        </span>
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+              <SortControl
+                reverse={sortReverse}
+                onReverse={setSortReverse}
+                className="ml-auto shrink-0"
+                value={sort}
+                onChange={(v) => setSort(v as 'plat' | 'perK')}
+                options={[
+                  { value: 'plat', label: 'Platinum' },
+                  { value: 'perK', label: `Platinum per 1,000 ${items[0]?.currency ?? 'standing'}` }
+                ]}
+              />
+            </div>
             {/* mods and arcanes as cards, everything else as tiles below them */}
             <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
               {shown.some((s) => s.card) && (
@@ -324,7 +352,7 @@ function ShopDialog({
                         arcane={s.kind === 'Arcanes'}
                         plat={s.plat}
                         priced={Boolean(s.slug)}
-                        note={wareNote(s)}
+                        note={wareNote(s, byValue)}
                       />
                     ))}
                 </div>
@@ -349,8 +377,10 @@ function ShopDialog({
                       </span>
                       <span className="min-w-0 flex-1 text-base leading-tight">
                         {s.name}
-                        {wareNote(s) && (
-                          <span className="block text-xs text-slate-400">{wareNote(s)}</span>
+                        {wareNote(s, byValue) && (
+                          <span className="block text-xs text-slate-400">
+                            {wareNote(s, byValue)}
+                          </span>
                         )}
                       </span>
                       <span

@@ -113,6 +113,43 @@ pub fn shot_release(id: u32) {
     }
 }
 
+/// Creates the hidden overlay window if it is missing; true if it was just created. It only
+/// exists while Warframe runs: even hidden, its webview costs ~70 MB.
+/// Async: creating a window from a sync command deadlocks on Windows.
+#[tauri::command]
+pub async fn overlay_open(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+    if app.get_webview_window("overlay").is_some() {
+        return Ok(false);
+    }
+    // Built in code, not tauri.conf.json: a transparent window declared in the config
+    // clashes with the other config windows' WebView2 environment (error 0x8007139F).
+    WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::App("index.html#overlay".into()))
+        .title("ToxicFrame overlay")
+        .inner_size(400.0, 300.0)
+        .visible(false)
+        .transparent(true)
+        .decorations(false)
+        // Windows draws a 1px border + shadow around undecorated windows (the grey frame)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Closes the overlay window (frees its webview); no-op if it is not open.
+#[tauri::command]
+pub fn overlay_close(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    match app.get_webview_window("overlay") {
+        Some(w) => w.destroy().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
 /// Shows the overlay window without activating it (never takes focus from the game).
 #[tauri::command]
 pub fn overlay_show(app: tauri::AppHandle) -> Result<(), String> {

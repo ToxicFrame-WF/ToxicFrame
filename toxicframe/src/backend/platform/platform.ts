@@ -67,7 +67,7 @@ export interface Platform {
   locate(rect: Rect | null): Promise<GameArea>
   captureArea(area: GameArea, scale: number): Promise<Shot>
   overlayWindow: {
-    /** Creates it hidden (once). */
+    /** Creates it hidden if it is not open. */
     ensure(): void
     /** Without taking focus from the game. */
     show(): void

@@ -1,12 +1,15 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
 import { refreshInventory, useInventory } from '../hooks/useInventory'
 import { usePersisted } from '../hooks/usePersisted'
+import { useGrowingList } from '../hooks/useGrowingList'
 import Pic from './Pic'
 import NcCard from './NcCard'
 import ResourceDetail from './ResourceDetail'
 import { useSettings } from '../settings'
+import { ownedCounts } from '../newItems'
 import { resourceNeeds, type Recipes } from '../resourceNeeds'
 
 type Sort = 'name' | 'owned' | 'needed'
@@ -52,7 +55,7 @@ export default function ResourcePage(): React.JSX.Element {
   const [show, setShow] = useState<Show>('owned')
   const [query, setQuery] = useState('')
   const [sort, setSort] = usePersisted<Sort>('ResourcePage.sort', 'name')
-  const [sortOpen, setSortOpen] = useState(false)
+  const [sortReverse, setSortReverse] = usePersisted('ResourcePage.sortReverse', false)
 
   useEffect(() => {
     cache.resourceCatalog().then(setCatalog)
@@ -61,14 +64,7 @@ export default function ResourcePage(): React.JSX.Element {
   }, [])
 
   // owned counts from the inventory's MiscItems (normalise the store-item path)
-  const counts = useMemo(() => {
-    const m = new Map<string, number>()
-    const misc = (inv.data?.raw?.MiscItems ?? []) as { ItemType?: string; ItemCount?: number }[]
-    if (Array.isArray(misc))
-      for (const e of misc)
-        if (e.ItemType) m.set(e.ItemType.replace('/Lotus/StoreItems/', '/Lotus/'), e.ItemCount ?? 0)
-    return m
-  }, [inv.data])
+  const counts = useMemo(() => ownedCounts(inv.data?.raw?.MiscItems), [inv.data])
 
   const isRes = useMemo(() => {
     const ids = new Set(catalog.map((r) => r.uniqueName))
@@ -116,14 +112,17 @@ export default function ResourcePage(): React.JSX.Element {
           (show === 'all' || (show === 'owned' ? r.count > 0 : r.short > 0)) &&
           (!q || r.name.toLowerCase().includes(q))
       )
-    return rows.sort((a, b) =>
+    rows.sort((a, b) =>
       sort === 'owned'
         ? b.count - a.count
         : sort === 'needed'
           ? b.short - a.short || a.name.localeCompare(b.name)
           : a.name.localeCompare(b.name)
     )
-  }, [catalog, counts, allNeed, show, query, sort])
+    return sortReverse ? rows.reverse() : rows
+  }, [catalog, counts, allNeed, show, query, sort, sortReverse])
+  // draw the cards in batches as you scroll; a new list starts again from the first batch
+  const { limit, sentinel } = useGrowingList(list.length, list, 60)
 
   if (inv.state !== 'ok' && !inv.data) {
     return (
@@ -165,34 +164,16 @@ export default function ResourcePage(): React.JSX.Element {
           ))}
         </div>
         <SearchBox value={query} onChange={setQuery} placeholder="Search resources by name" />
-        <div className="relative">
-          <button
-            onClick={() => setSortOpen((o) => !o)}
-            className="flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm font-semibold hover:bg-slate-800"
-          >
-            {SORT_LABEL[sort]}
-            <span className="text-xs">▾</span>
-          </button>
-          {sortOpen && (
-            <div className="absolute right-0 z-10 mt-1 w-48 rounded-lg border border-slate-600 bg-slate-900 p-1 shadow-xl">
-              {(Object.keys(SORT_LABEL) as Sort[]).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => {
-                    setSort(s)
-                    setSortOpen(false)
-                  }}
-                  className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-sm ${
-                    sort === s ? 'bg-violet-600 text-white' : 'hover:bg-slate-800'
-                  }`}
-                >
-                  {SORT_LABEL[s]}
-                  {sort === s && <span>✓</span>}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <SortControl
+          reverse={sortReverse}
+          onReverse={setSortReverse}
+          value={sort}
+          onChange={(v) => setSort(v as Sort)}
+          options={(Object.keys(SORT_LABEL) as Sort[]).map((s) => ({
+            value: s,
+            label: SORT_LABEL[s]
+          }))}
+        />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -200,7 +181,7 @@ export default function ResourcePage(): React.JSX.Element {
           <p className="p-6 text-center text-sm text-slate-400">No resources match.</p>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {list.map((r) => (
+            {list.slice(0, limit).map((r) => (
               <NcCard key={r.uniqueName} title={r.type ?? 'Resource'}>
                 <button
                   onClick={() => setOpen(r)}
@@ -236,6 +217,7 @@ export default function ResourcePage(): React.JSX.Element {
             ))}
           </div>
         )}
+        <div ref={sentinel} className="h-1" aria-hidden />
       </div>
       {open && (
         <ResourceDetail

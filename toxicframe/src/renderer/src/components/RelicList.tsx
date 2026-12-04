@@ -1,13 +1,21 @@
+import SortControl from './SortControl'
 import Dropdown from './Dropdown'
 import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import VoidTraceIcon from './VoidTraceIcon'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import * as cache from '../apiCache'
 import Icon from './Icon'
 import { SearchBox } from './SearchBox'
 import { usePersisted } from '../hooks/usePersisted'
-import { refreshPrice, requestPrices, seedFromCache, usePriceStore } from '../hooks/priceStore'
+import {
+  refreshPrice,
+  requestPrices,
+  seedFromCache,
+  useOwnPrices,
+  usePriceStore
+} from '../hooks/priceStore'
 import { useItemMeta } from '../hooks/useItemMeta'
+import { useGrowingList } from '../hooks/useGrowingList'
 import { useMastery } from '../hooks/useMastery'
 import { usePlanetIcons } from '../hooks/usePlanetIcons'
 import { toggleRelicFavorite, useSettings } from '../settings'
@@ -24,7 +32,6 @@ import {
   planRelics,
   platOf,
   statesOf,
-  type Get,
   type SortKey
 } from '../relicValue'
 
@@ -91,10 +98,10 @@ const YES_NO = [
   { value: 'no', label: 'No' }
 ]
 
-function RelicCard({
+// memo: a price update redraws only the cards whose own rewards changed (useOwnPrices)
+const RelicCard = memo(function RelicCard({
   relic,
   meta,
-  get,
   traces,
   refinement,
   fallback,
@@ -103,12 +110,11 @@ function RelicCard({
 }: {
   relic: RelicSummary
   meta: ItemMeta
-  get: Get
   traces: number
   refinement: string | null // picked in Filters
   fallback: string // the card setting, for relics you don't own
   players: number
-  onOpen: () => void
+  onOpen: (relic: RelicSummary) => void
 }): React.JSX.Element {
   const [ref, visible] = useOnScreen<HTMLDivElement>()
   const { relicOwned, relicFavorites } = useSettings()
@@ -118,6 +124,7 @@ function RelicCard({
   const icons = usePlanetIcons()
   const slugs = relic.rewards.map((r) => r.slug).filter((s): s is string => Boolean(s))
   const key = slugs.join('|')
+  const get = useOwnPrices(slugs)
 
   // request prices once the card has stayed on screen for a moment
   useEffect(() => {
@@ -135,7 +142,7 @@ function RelicCard({
   return (
     <div
       ref={ref}
-      onClick={onOpen}
+      onClick={() => onOpen(relic)}
       className="cursor-pointer rounded-xl border border-slate-700 bg-slate-800 p-3 hover:border-slate-500"
     >
       {/* header: picture, the value of opening it (one line per refinement), owned, favourite */}
@@ -292,13 +299,14 @@ function RelicCard({
       </div>
     </div>
   )
-}
+})
 
 export default function RelicList(): React.JSX.Element {
   const [relics, setRelics] = useState<RelicSummary[]>([])
   const [query, setQuery] = useState('')
   const [tier, setTier] = usePersisted('RelicList.tier', 'All')
   const [sort, setSort] = usePersisted<SortKey>('RelicList.sort', 'plat')
+  const [sortReverse, setSortReverse] = usePersisted('RelicList.sortReverse', false)
   const [showFilters, setShowFilters] = useState(false)
   const [vaulted, setVaulted] = usePersisted<'any' | 'yes' | 'no'>('RelicList.vaulted', 'any')
   const [refinement, setRefinement] = usePersisted<string | null>('RelicList.refinement', null)
@@ -330,8 +338,6 @@ export default function RelicList(): React.JSX.Element {
     allParts,
     allItems
   ].join('|')
-  const [page, setPage] = useState({ key: filterKey, shown: PAGE })
-  const shown = useSettings().loadAllItems ? Infinity : page.key === filterKey ? page.shown : PAGE // back to one page when a filter changes
   const [selected, setSelected] = useState<RelicSummary | null>(null)
   const [typedTraces, setTraces] = useState<number>(() => {
     try {
@@ -420,7 +426,7 @@ export default function RelicList(): React.JSX.Element {
     for (const [u, m] of Object.entries(invMeta))
       if (m.kind === 'part' && m.slug)
         heldBySlug.set(m.slug, (heldBySlug.get(m.slug) ?? 0) + held(u))
-    return planRelics(
+    const list = planRelics(
       relics,
       {
         tier,
@@ -446,6 +452,7 @@ export default function RelicList(): React.JSX.Element {
       },
       query
     ).map((p) => p.relic)
+    return sortReverse ? list.reverse() : list
     // version makes the list re-sort as prices arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -455,6 +462,7 @@ export default function RelicList(): React.JSX.Element {
     vaulted,
     refinement,
     sort,
+    sortReverse,
     meta,
     sortVersion,
     settings.cardRefinement,
@@ -470,6 +478,9 @@ export default function RelicList(): React.JSX.Element {
     allParts,
     allItems
   ])
+  // cards appear in batches as you scroll, also with "load all items": all 800 at once froze the
+  // page for seconds on every price update
+  const { limit: shown, sentinel } = useGrowingList(visibleRelics.length, filterKey, PAGE)
 
   const activeFilters = [
     ownership !== 'all',
@@ -525,8 +536,9 @@ export default function RelicList(): React.JSX.Element {
             count={activeFilters}
             onClick={() => setShowFilters((v) => !v)}
           />
-          <Dropdown
-            label="Sort"
+          <SortControl
+            reverse={sortReverse}
+            onReverse={setSortReverse}
             value={sort}
             onChange={(v) => setSort(v as SortKey)}
             options={SORTS.map((o) => ({ value: o.key, label: o.label, disabled: o.disabled }))}
@@ -685,24 +697,16 @@ export default function RelicList(): React.JSX.Element {
             <RelicCard
               relic={r}
               meta={meta}
-              get={get}
               traces={traces}
               refinement={refinement}
               fallback={settings.cardRefinement}
               players={players}
-              onOpen={() => setSelected(r)}
+              onOpen={setSelected}
             />
           </NcCard>
         ))}
       </div>
-      {shown < visibleRelics.length && (
-        <button
-          onClick={() => setPage({ key: filterKey, shown: shown + PAGE })}
-          className="mx-auto mt-4 block rounded-lg bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700"
-        >
-          Show more
-        </button>
-      )}
+      <div ref={sentinel} className="h-1" aria-hidden />
       {preloading && (
         // the app's dialog frame (as ConfirmDialog) with Market scan's progress bar
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-6">

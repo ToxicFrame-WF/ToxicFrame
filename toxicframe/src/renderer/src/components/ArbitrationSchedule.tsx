@@ -5,6 +5,7 @@ import { clock } from '../clock'
 import { useEffect, useMemo, useState } from 'react'
 import Icon from './Icon'
 import { timeLeft, useNow } from '../hooks/useWorldState'
+import { useGrowingList } from '../hooks/useGrowingList'
 import { updateSettings, useSettings } from '../settings'
 import TierBadge from './TierBadge'
 import { factionCls } from '../arbitrations'
@@ -100,11 +101,14 @@ function TopCard(p: {
   )
 }
 
+// the schedule only grows a day at a time: the last one shows at once when you come back
+let lastSlots: ArbitrationSlot[] | null = null
+
 export default function ArbitrationSchedule(): React.JSX.Element {
   const settings = useSettings()
   const now = useNow()
   const nowSec = Math.floor(now / 1000)
-  const [slots, setSlots] = useState<ArbitrationSlot[] | null>(null)
+  const [slots, setSlots] = useState<ArbitrationSlot[] | null>(lastSlots)
   const [query, setQuery] = useState('')
   const [day, setDay] = useState<number | 'all'>('all')
   const [showFilters, setShowFilters] = useState(false)
@@ -118,7 +122,10 @@ export default function ArbitrationSchedule(): React.JSX.Element {
     const load = (): void => {
       window.api
         .getArbitrationForecast()
-        .then((d) => alive && setSlots(d))
+        .then((d) => {
+          if (d.length) lastSlots = d
+          if (alive) setSlots(d)
+        })
         .catch(() => alive && setSlots((prev) => prev ?? []))
     }
     load()
@@ -172,8 +179,13 @@ export default function ArbitrationSchedule(): React.JSX.Element {
     .filter((s) => !tier || (tier === 'none' ? !s.tier : s.tier === tier))
     .filter((s) => !favOnly || favs.includes(s.name))
 
+  // the 7-day list draws in batches as you scroll; new filters start again from the first batch
+  const { limit, sentinel } = useGrowingList(
+    shown.length,
+    `${day}|${q}|${enemy}|${missionType}|${tier}|${favOnly}`
+  )
   const groups: { key: number; items: ArbitrationSlot[] }[] = []
-  for (const s of shown) {
+  for (const s of shown.slice(0, limit)) {
     const key = dayStart(s.start)
     const last = groups[groups.length - 1]
     if (last && last.key === key) last.items.push(s)
@@ -181,6 +193,106 @@ export default function ArbitrationSchedule(): React.JSX.Element {
   }
 
   const filtersActive = Boolean(enemy || missionType || tier || favOnly)
+
+  // The list shows minutes only ("in 3h 12m"), so it is rebuilt when the minute changes, not with
+  // the per-second clock the top cards need (~30 ms for every row, every second).
+  const minute = Math.floor(nowSec / 60)
+  const forecast = useMemo(
+    () => {
+      // the end of this minute: rotations start on whole minutes, so "in Xm" reads exactly as
+      // the per-second time with its seconds cut off
+      const listNow = (minute + 1) * 60_000
+      const listSec = minute * 60
+      return groups.map((g) => (
+        <div key={g.key} className="mb-4">
+          <NcCard title={dayLabel(g.key, todayMs, 'heading')}>
+            <div className="nc-name mb-2 px-1 text-sm font-bold">
+              {dayLabel(g.key, todayMs, 'heading')}
+            </div>
+            <div className="overflow-hidden rounded-xl border border-slate-700/70">
+              {g.items.map((s, i) => {
+                const isCurrent = s.start <= listSec
+                const hot = s.tier === 'S' || s.tier === 'A'
+                const hasReminder = settings.arbReminders.includes(s.start)
+                return (
+                  <div
+                    key={s.start}
+                    className={`group flex items-center gap-3 border-l-[3px] px-3 py-2.5 text-sm ${
+                      i > 0 ? 'border-t border-t-slate-700/70' : ''
+                    } ${hot ? 'border-l-violet-400 bg-violet-500/20' : 'border-l-transparent'} ${
+                      isCurrent && !hot ? 'bg-slate-700/40' : ''
+                    }`}
+                  >
+                    <div className="w-40 shrink-0 whitespace-nowrap">
+                      <span className="font-bold">
+                        {isCurrent
+                          ? `Now · until ${clock(s.end)}`
+                          : `${clock(s.start)}–${clock(s.end)}`}
+                      </span>
+                      {!isCurrent && (
+                        <span className="ml-2 text-[11px] text-slate-400">
+                          in {timeLeft(iso(s.start), listNow).replace(/ \d+s$/, '')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex w-10 shrink-0 justify-center">
+                      {s.tier && <TierBadge tier={s.tier} />}
+                    </div>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <span className="shrink-0 font-bold">{s.type || s.name}</span>
+                      <span className="truncate text-xs text-slate-300">{niceNode(s.name)}</span>
+                      {s.enemy && (
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${factionCls(s.enemy)}`}
+                        >
+                          {s.enemy}
+                        </span>
+                      )}
+                    </div>
+                    <Star on={favs.includes(s.name)} onClick={() => toggleFav(s.name)} />
+                    <button
+                      disabled={isCurrent}
+                      onClick={() => toggleReminder(s.start)}
+                      title={
+                        isCurrent
+                          ? 'Already running'
+                          : settings.arbReminders.includes(s.start)
+                            ? 'Remove the reminder for this rotation'
+                            : 'Remind me about this rotation'
+                      }
+                      className={`rounded-lg px-1.5 py-1 text-base leading-none focus-visible:opacity-100 disabled:opacity-25 ${
+                        hasReminder
+                          ? 'text-violet-300'
+                          : 'text-slate-400 opacity-0 hover:text-slate-200 group-hover:opacity-100'
+                      }`}
+                    >
+                      <Icon name={hasReminder ? 'bell' : 'bellOff'} />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          </NcCard>
+        </div>
+      ))
+    },
+    // groups and the toggles follow from these; the clock only counts per minute here
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      minute,
+      slots,
+      limit,
+      day,
+      q,
+      enemy,
+      missionType,
+      tier,
+      favOnly,
+      favs,
+      settings.arbReminders,
+      todayMs
+    ]
+  )
   const panel = 'rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-3'
 
   return (
@@ -358,80 +470,8 @@ export default function ArbitrationSchedule(): React.JSX.Element {
             <p className="p-4 text-sm text-slate-400">No arbitrations match.</p>
           )}
 
-          {groups.map((g) => (
-            <div key={g.key} className="mb-4">
-              <NcCard title={dayLabel(g.key, todayMs, 'heading')}>
-                <div className="nc-name mb-2 px-1 text-sm font-bold">
-                  {dayLabel(g.key, todayMs, 'heading')}
-                </div>
-                <div className="overflow-hidden rounded-xl border border-slate-700/70">
-                  {g.items.map((s, i) => {
-                    const isCurrent = s.start <= nowSec
-                    const hot = s.tier === 'S' || s.tier === 'A'
-                    const hasReminder = settings.arbReminders.includes(s.start)
-                    return (
-                      <div
-                        key={s.start}
-                        className={`group flex items-center gap-3 border-l-[3px] px-3 py-2.5 text-sm ${
-                          i > 0 ? 'border-t border-t-slate-700/70' : ''
-                        } ${hot ? 'border-l-violet-400 bg-violet-500/20' : 'border-l-transparent'} ${
-                          isCurrent && !hot ? 'bg-slate-700/40' : ''
-                        }`}
-                      >
-                        <div className="w-40 shrink-0 whitespace-nowrap">
-                          <span className="font-bold">
-                            {isCurrent
-                              ? `Now · until ${clock(s.end)}`
-                              : `${clock(s.start)}–${clock(s.end)}`}
-                          </span>
-                          {!isCurrent && (
-                            <span className="ml-2 text-[11px] text-slate-400">
-                              in {timeLeft(iso(s.start), now).replace(/ \d+s$/, '')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex w-10 shrink-0 justify-center">
-                          {s.tier && <TierBadge tier={s.tier} />}
-                        </div>
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span className="shrink-0 font-bold">{s.type || s.name}</span>
-                          <span className="truncate text-xs text-slate-300">
-                            {niceNode(s.name)}
-                          </span>
-                          {s.enemy && (
-                            <span
-                              className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold ${factionCls(s.enemy)}`}
-                            >
-                              {s.enemy}
-                            </span>
-                          )}
-                        </div>
-                        <Star on={favs.includes(s.name)} onClick={() => toggleFav(s.name)} />
-                        <button
-                          disabled={isCurrent}
-                          onClick={() => toggleReminder(s.start)}
-                          title={
-                            isCurrent
-                              ? 'Already running'
-                              : settings.arbReminders.includes(s.start)
-                                ? 'Remove the reminder for this rotation'
-                                : 'Remind me about this rotation'
-                          }
-                          className={`rounded-lg px-1.5 py-1 text-base leading-none focus-visible:opacity-100 disabled:opacity-25 ${
-                            hasReminder
-                              ? 'text-violet-300'
-                              : 'text-slate-400 opacity-0 hover:text-slate-200 group-hover:opacity-100'
-                          }`}
-                        >
-                          <Icon name={hasReminder ? 'bell' : 'bellOff'} />
-                        </button>
-                      </div>
-                    )
-                  })}
-                </div>
-              </NcCard>
-            </div>
-          ))}
+          {forecast}
+          <div ref={sentinel} className="h-1" aria-hidden />
           <p className="text-xs text-slate-500">
             Schedule and community grades: browse.wf (grades by the Arbitration Goons)
           </p>

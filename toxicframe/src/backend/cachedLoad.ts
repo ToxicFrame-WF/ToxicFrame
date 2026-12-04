@@ -8,6 +8,7 @@ export interface CachedLoadOptions<T> {
   save: (saved: { at: number; data: T }) => MaybeAsync<void>
   empty: T // returned when nothing is saved and the download failed
   maxAge: number
+  isDue?: (savedAt: number, now: number) => boolean // replaces the maxAge test
   backoff: number
   now?: () => number
 }
@@ -22,7 +23,7 @@ export function cachedLoad<T>(o: CachedLoadOptions<T>): () => Promise<T> {
       const saved = await o.readSaved()
       mem ??= saved // a download may have finished meanwhile
     }
-    if (mem && now() - mem.at < o.maxAge) return mem.data
+    if (mem && !(o.isDue ? o.isDue(mem.at, now()) : now() - mem.at >= o.maxAge)) return mem.data
     if (inflight) return inflight
     if (now() - failedAt < o.backoff) return mem?.data ?? o.empty
     inflight = o

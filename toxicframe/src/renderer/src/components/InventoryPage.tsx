@@ -1,12 +1,15 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
 import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import * as cache from '../apiCache'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useInventoryItems, type InvRow } from '../hooks/useInventoryItems'
 import { buildSets } from '../hooks/buildSets'
 import { usePersisted } from '../hooks/usePersisted'
 import { refreshInventory, useInventory } from '../hooks/useInventory'
 import { useItemMeta } from '../hooks/useItemMeta'
+import { useGrowingList } from '../hooks/useGrowingList'
 import { usePriceStore, requestPrices, seedFromCache, priceKey } from '../hooks/priceStore'
 import PlatIcon from './PlatIcon'
 import DucatIcon from './DucatIcon'
@@ -14,7 +17,7 @@ import ModDetail from './ModDetail'
 import RelicDetail from './RelicDetail'
 import PartDetail from './PartDetail'
 import WikiIcon from './WikiIcon'
-import NeoToxikInventory from './NeoToxikInventory'
+import NeoToxikInventory, { type NoOrders } from './NeoToxikInventory'
 import { missingCost } from '../sets'
 import { useMastery } from '../hooks/useMastery'
 import { updateSettings, useSettings } from '../settings'
@@ -71,6 +74,7 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'completion', label: 'Set completion' }
 ]
 const PAGE = 60
+const searches: Record<string, string> = {} // per-tab search text, kept while the app runs
 
 export default function InventoryPage(): React.JSX.Element {
   const { ready, relics, mods, arcanes, parts, misc } = useInventoryItems()
@@ -78,7 +82,13 @@ export default function InventoryPage(): React.JSX.Element {
   const meta = useItemMeta()
   const { get, version } = usePriceStore()
   const [tab, setTab] = usePersisted<TabKey>('InventoryPage.tab', 'all')
-  const [query, setQuery] = useState('')
+  // each tab keeps its own search text until the app closes
+  const [queries, setQueries] = useState<Record<string, string>>(() => ({ ...searches }))
+  const query = queries[tab] ?? ''
+  const setQuery = (q: string): void => {
+    searches[tab] = q
+    setQueries((m) => ({ ...m, [tab]: q }))
+  }
   // sort, filters and view are remembered per tab: each tab keeps its own
   const [perTab, setPerTab] = usePersisted<Partial<Record<TabKey, Partial<TabState>>>>(
     'InventoryPage.perTab',
@@ -107,14 +117,11 @@ export default function InventoryPage(): React.JSX.Element {
   const setReverse = setter('reverse')
   const setFilters = setter('filters')
   const setView = setter('view')
-  const [sortOpen, setSortOpen] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [invMeta, setInvMeta] = useState<InventoryMeta>({})
-  const [shownPaged, setShown] = useState(PAGE)
   const [selected, setSelected] = useState<InvRow | null>(null)
   const [keepOpen, setKeepOpen] = useState(false)
   const settings = useSettings()
-  const shown = settings.loadAllItems ? Infinity : shownPaged
   const keepMode = settings.keepForCrafting ?? 'unowned'
   const mastery = useMastery()
   const [orders, setOrders] = useState<MyOrder[]>([])
@@ -224,7 +231,6 @@ export default function InventoryPage(): React.JSX.Element {
       onChange={(v) => {
         const n = opts.find(([o]) => String(o) === v)?.[0]
         setFilters((f) => ({ ...f, [k]: n }))
-        setShown(PAGE)
       }}
       options={[
         { value: '', label: 'Any' },
@@ -284,6 +290,29 @@ export default function InventoryPage(): React.JSX.Element {
     return p && p !== 'error' ? (p.price ?? 0) : 0
   }
   const platOf = (r: InvRow): number => priceOf(keyOf(r))
+
+  // a mod/arcane nobody sells at your rank (price loaded, no sellers); the hint is the nearer of
+  // the two ranks people trade at, rank 0 and max rank
+  const noOrdersAt = (r: InvRow): number | null => {
+    const p = r.kind === 'mod' || r.kind === 'arcane' ? get(keyOf(r)) : undefined
+    return p && p !== 'error' && p.price == null ? (r.rank ?? 0) : null
+  }
+  const hintRank = (r: InvRow): number | null => {
+    const rank = r.rank ?? 0
+    const max = r.maxRank ?? 0
+    if (!max) return null
+    return rank === max ? 0 : rank * 2 >= max ? max : 0
+  }
+  const noOrdersOf = (r: InvRow): NoOrders | null => {
+    const rank = noOrdersAt(r)
+    if (rank == null) return null
+    const h = hintRank(r)
+    const p = h == null ? undefined : get(priceKey(r.slug!, h))
+    return {
+      rank,
+      hint: p && p !== 'error' && p.price != null ? { rank: h!, plat: p.price } : undefined
+    }
+  }
 
   // Each copy at its own rank's price. Copies kept back (equipped) come off the highest ranks
   // first, since slotted copies are usually the ranked ones.
@@ -378,6 +407,20 @@ export default function InventoryPage(): React.JSX.Element {
     favSet
   ])
 
+  // hint prices only for the cards that turned out to have no orders at their rank
+  useEffect(() => {
+    const keys = list.flatMap((r) => {
+      const h = noOrdersAt(r) != null ? hintRank(r) : null
+      return h == null ? [] : [priceKey(r.slug!, h)]
+    })
+    if (keys.length) requestPrices(keys)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list])
+
+  // draw cards in batches as you scroll (like Relics): 1,000 mod cards at once froze the app
+  const growKey = `${tab}|${query}|${view}|${sort}|${reverse}|${JSON.stringify(filters)}`
+  const { limit: shown, sentinel } = useGrowingList(list.length, growKey, PAGE)
+
   const totalPlat = useMemo(
     () => Math.round(list.reduce((s, r) => s + valueOf(r), 0)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -388,6 +431,12 @@ export default function InventoryPage(): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list, meta]
   )
+
+  // the totals sit top right in the page frame's header; found once the page is mounted
+  const [head, setHead] = useState<Element | null>(null)
+  const pageRef = useCallback((el: HTMLDivElement | null) => {
+    if (el) setHead(el.closest('main')?.querySelector('.nc-screen-head') ?? null)
+  }, [])
 
   if (inv.state !== 'ok' && !inv.data) {
     return (
@@ -408,34 +457,37 @@ export default function InventoryPage(): React.JSX.Element {
     )
   }
 
-  const showDucats = tab !== 'mods'
+  // mods, arcanes, sets and relics are worth no ducats: no "Ducats 0" there
+  const showDucats = totalDucats > 0
+  const totals = (
+    <div className="ml-auto flex items-center gap-6 self-center text-sm">
+      <div className="flex items-center gap-2">
+        <PlatIcon size={20} />
+        <div>
+          <div className="text-xs text-slate-400">
+            Value{nActive > 0 || query ? ' (filtered)' : ''}
+          </div>
+          <div className="text-lg font-bold">{totalPlat}</div>
+        </div>
+      </div>
+      {showDucats && (
+        <div className="flex items-center gap-2">
+          <DucatIcon size={20} />
+          <div>
+            <div className="text-xs text-slate-400">Ducats</div>
+            <div className="text-lg font-bold text-amber-300">{totalDucats}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 
   return (
-    <div className="flex h-full flex-col p-4 text-slate-100">
-      {/* header */}
+    <div ref={pageRef} className="flex h-full flex-col p-4 text-slate-100">
+      {/* header (the totals go top right of the page frame's header when there is one) */}
       <div className="mb-3 flex items-start justify-between">
         <h1 className="text-2xl font-bold">Inventory</h1>
-        <div className="flex items-center gap-6 text-sm">
-          <div className="flex items-center gap-2">
-            <PlatIcon size={20} />
-            <div>
-              <div className="text-xs text-slate-400">
-                Value of {TABS.find((t) => t.key === tab)?.label.toLowerCase()}
-                {nActive > 0 || query ? ' (filtered)' : ''}
-              </div>
-              <div className="text-lg font-bold">{totalPlat}</div>
-            </div>
-          </div>
-          {showDucats && (
-            <div className="flex items-center gap-2">
-              <DucatIcon size={20} />
-              <div>
-                <div className="text-xs text-slate-400">Ducats</div>
-                <div className="text-lg font-bold text-amber-300">{totalDucats}</div>
-              </div>
-            </div>
-          )}
-        </div>
+        {head ? createPortal(totals, head) : totals}
       </div>
 
       {/* tabs + controls */}
@@ -446,7 +498,6 @@ export default function InventoryPage(): React.JSX.Element {
               key={t.key}
               onClick={() => {
                 setTab(t.key)
-                setShown(PAGE)
               }}
               className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
                 tab === t.key
@@ -469,57 +520,13 @@ export default function InventoryPage(): React.JSX.Element {
               onClick={() => setShowFilters((o) => !o)}
             />
           )}
-          <div className="relative flex items-center rounded-lg border border-slate-600 bg-slate-900/60 text-sm font-semibold">
-            <button
-              onClick={() => setReverse((r) => !r)}
-              title={
-                reverse
-                  ? 'Lowest first (click for highest first)'
-                  : 'Highest first (click for lowest first)'
-              }
-              className="rounded-l-lg px-2.5 py-2 text-slate-300 hover:bg-slate-800"
-            >
-              {/* three bars, longest at the top for highest first */}
-              <svg
-                viewBox="0 0 16 16"
-                width={16}
-                height={16}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.8}
-                strokeLinecap="round"
-                className={reverse ? '-scale-y-100' : ''}
-              >
-                <path d="M2 4h12M4 8h8M6 12h4" />
-              </svg>
-            </button>
-            <button
-              onClick={() => setSortOpen((o) => !o)}
-              className="flex items-center gap-2 rounded-r-lg border-l border-slate-600 px-3 py-2 hover:bg-slate-800"
-            >
-              {sortOptions.find((s) => s.key === sort)?.label}
-              <span className="text-xs">▾</span>
-            </button>
-            {sortOpen && (
-              <div className="absolute right-0 top-full z-10 mt-1 w-56 rounded-lg border border-slate-600 bg-slate-900 p-1 shadow-xl">
-                {sortOptions.map((s) => (
-                  <button
-                    key={s.key}
-                    onClick={() => {
-                      setSort(s.key)
-                      setSortOpen(false)
-                    }}
-                    className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-sm ${
-                      sort === s.key ? 'bg-violet-600 text-white' : 'hover:bg-slate-800'
-                    }`}
-                  >
-                    {s.label}
-                    {sort === s.key && <span>✓</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <SortControl
+            value={sort}
+            onChange={(v) => setSort(v as SortKey)}
+            options={sortOptions.map((s) => ({ value: s.key, label: s.label }))}
+            reverse={reverse}
+            onReverse={setReverse}
+          />
         </div>
       </div>
 
@@ -536,7 +543,6 @@ export default function InventoryPage(): React.JSX.Element {
               key={label}
               onClick={() => {
                 setFilters((f) => ({ ...f, allArcanes: all || undefined }))
-                setShown(PAGE)
               }}
               className={`rounded-md border px-3 py-1.5 ${!!filters.allArcanes === all ? 'border-violet-400/60 bg-violet-500/20 font-semibold text-white' : 'border-transparent text-slate-300 hover:bg-slate-800'}`}
             >
@@ -560,7 +566,6 @@ export default function InventoryPage(): React.JSX.Element {
               key={k}
               onClick={() => {
                 setView(k)
-                setShown(PAGE)
               }}
               title={
                 k === 'safe'
@@ -713,7 +718,8 @@ export default function InventoryPage(): React.JSX.Element {
       )}
 
       {/* content */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* no scroll anchoring: price updates re-sort the rows, and the browser would follow a moved row to the top */}
+      <div className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
         {!ready ? (
           <p className="p-6 text-center text-sm text-slate-400">Loading inventory…</p>
         ) : list.length === 0 ? (
@@ -729,23 +735,13 @@ export default function InventoryPage(): React.JSX.Element {
               // the parts tabs show the count in the Owned / Safe / Overlisted row instead
               showCount={tab === 'mods' || tab === 'arcanes' || tab === 'misc' || tab === 'sets'}
               platOf={platOf}
+              noOrdersOf={noOrdersOf}
               ducatsOf={ducatsOf}
-              onOpen={(r) =>
-                (r.kind === 'mod' ||
-                  r.kind === 'arcane' ||
-                  r.kind === 'relic' ||
-                  r.kind === 'part') &&
-                setSelected(r)
-              }
+              // stable, so the memo'd cards are not all redrawn (only mods, arcanes, relics and
+              // parts have an Inspect button)
+              onOpen={setSelected}
             />
-            {shown < list.length && (
-              <button
-                onClick={() => setShown((s) => s + PAGE)}
-                className="mx-auto mt-3 block rounded-lg border border-slate-600 bg-slate-900/60 px-4 py-2 text-sm hover:bg-slate-800"
-              >
-                Show more ({list.length - shown} left)
-              </button>
-            )}
+            <div ref={sentinel} className="h-1" aria-hidden />
           </>
         )}
       </div>

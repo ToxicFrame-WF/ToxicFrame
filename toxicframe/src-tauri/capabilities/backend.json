@@ -19,6 +19,8 @@
     "allow-capture-area",
     "allow-shot-box",
     "allow-shot-release",
+    "allow-overlay-open",
+    "allow-overlay-close",
     "allow-overlay-show",
     "allow-foreground-window",
     "global-shortcut:allow-register",

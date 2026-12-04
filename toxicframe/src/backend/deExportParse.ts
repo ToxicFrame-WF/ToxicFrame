@@ -2,6 +2,7 @@
 // Pure parsing and merging of DE's Public Export. browse.wf's files lag behind the game, so what
 // they lack (newest Prime frames, weapons, parts and relics) is filled in from here.
 import { buildModStats, clean, type ModStats } from './modStatsParse.ts'
+import type { WikiData } from './wikiLuaParse.ts'
 
 export interface DeRelic {
   id: string // the Intact (Bronze) unique name
@@ -192,4 +193,63 @@ export function mergeDeCatalog(
     },
     dict: d
   }
+}
+
+// wiki mod Type -> the export's `type` (+ compatName where the catalog reads it)
+const WIKI_TYPE: Record<string, { type: string; compatName?: string }> = {
+  Warframe: { type: 'WARFRAME' },
+  Aura: { type: 'AURA' },
+  Rifle: { type: 'PRIMARY' },
+  'Assault Rifle': { type: 'PRIMARY' },
+  Sniper: { type: 'PRIMARY' },
+  Primary: { type: 'PRIMARY' },
+  Shotgun: { type: 'PRIMARY', compatName: 'Shotgun' },
+  Pistol: { type: 'SECONDARY' },
+  Melee: { type: 'MELEE' },
+  Parazon: { type: 'PARAZON' },
+  Archgun: { type: 'ARCH-GUN' },
+  Archwing: { type: 'ARCHWING' },
+  Archmelee: { type: 'ARCH-MELEE' },
+  Companion: { type: 'SENTINEL' },
+  Sentinel: { type: 'SENTINEL' }
+}
+
+// wiki entries that are no gettable mod: tutorial tiers, fusers, stance trees (named differently
+// in the export), UI and test paths
+const NOT_MOD =
+  /^$|Beginner|Intermediate|Expert$|Fusers|MeleeTree|^\/Lotus\/(Interface|Language|Animations)\//
+
+// Mods DE's export lacks (e.g. Cold Front) come from the wiki, shaped like export entries.
+// Needs the exports in the catalog's shape (names as dictionary keys).
+export function mergeWikiMods(
+  exports: Record<string, any>,
+  dict: Record<string, string>,
+  mods: WikiData['mods']
+): { exports: Record<string, any>; dict: Record<string, string> } {
+  const d = { ...dict }
+  const known = (u: string): boolean =>
+    ['ExportUpgrades', 'ExportAvionics', 'ExportFocusUpgrades', 'ExportArcanes'].some(
+      (f) => exports[f]?.[u] || exports[f]?.[`/Lotus/StoreItems/${u.slice(7)}`]
+    )
+  const up: Record<string, any> = { ...exports.ExportUpgrades }
+  for (const [u, w] of Object.entries(mods)) {
+    // a real mod has a name, a drain and a rank; set headers, arcanes and antiques do not
+    if (up[u] || known(u) || !w.name || w.baseDrain === undefined || w.maxRank === undefined)
+      continue
+    if (w.type === 'Set' || NOT_MOD.test(u)) continue
+    d[`wiki:n:${u}`] = w.name
+    if (w.description) d[`wiki:d:${u}`] = w.description
+    const t = (w.type && WIKI_TYPE[w.type]) || (w.augment ? WIKI_TYPE.Warframe : undefined)
+    up[u] = {
+      name: `wiki:n:${u}`,
+      ...(w.description && { description: `wiki:d:${u}` }),
+      ...(t ?? { type: '---', compatName: w.type }),
+      ...(w.rarity && { rarity: w.rarity.toUpperCase() }),
+      ...(w.polarity && { polarity: w.polarity }), // catalog spelling already
+      baseDrain: w.baseDrain,
+      fusionLimit: w.maxRank,
+      tradable: w.tradable === true
+    }
+  }
+  return { exports: { ...exports, ExportUpgrades: up }, dict: d }
 }

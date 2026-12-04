@@ -156,6 +156,7 @@ declare global {
       inventory: StockItem[]
     }
     sortieExpiry?: string
+    archonBoss?: 'Amar' | 'Nira' | 'Boreal'
     prime?: { active: boolean; expiry: string; items: StockItem[] }
     circuit?: { warframes: StockItem[]; weapons: StockItem[] }
     arbitration?: { node: string; type: string; enemy: string; expiry: string }
@@ -347,6 +348,7 @@ declare global {
     ducats?: number
     parent?: string
     need?: number
+    group?: 'Ayatan' | 'Fish' | 'Weapons' | 'Other'
   }
   type InventoryMeta = Record<string, InvMeta>
   interface ShardEffect {
@@ -459,6 +461,8 @@ declare global {
     endo: number
     aya: number
     vitus: number
+    steelEssence?: number
+    kuva?: number
     relicsOpened: number
     mr?: number
     completion?: number

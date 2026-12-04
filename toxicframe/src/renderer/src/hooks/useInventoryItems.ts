@@ -29,6 +29,7 @@ export interface InvRow {
   relicId?: string // relics only
   parent?: string // parts only: the item this part builds
   need?: number // parts only: how many that recipe uses
+  group?: string // misc only: Ayatan, Fish, Weapons, Other
 }
 
 export interface InventoryItems {
@@ -223,11 +224,16 @@ function derive(
     }
   }
 
-  // misc items: stacks in MiscItems, one entry per owned weapon in the gear lists
+  // misc items: stacks in MiscItems, one entry per owned weapon in the gear lists. The game only
+  // trades a weapon while it is unranked, without forma and without a catalyst (Features).
   const miscCount = new Map<string, number>()
   for (const key of ['MiscItems', 'LongGuns', 'Pistols', 'Melee'])
-    for (const s of arr<Stack>(raw[key]))
-      if (s.ItemType && meta[s.ItemType]?.kind === 'misc')
+    for (const s of arr<Stack & { XP?: number; Polarized?: number; Features?: number }>(raw[key]))
+      if (
+        s.ItemType &&
+        meta[s.ItemType]?.kind === 'misc' &&
+        (key === 'MiscItems' || (!s.XP && !s.Polarized && !s.Features))
+      )
         miscCount.set(s.ItemType, (miscCount.get(s.ItemType) ?? 0) + (s.ItemCount ?? 1))
   const misc: InvRow[] = [...miscCount].map(([type, count]) => {
     const m = meta[type]
@@ -239,7 +245,8 @@ function derive(
       count,
       slug: m.slug,
       tradable: true,
-      isPrime: m.isPrime
+      isPrime: m.isPrime,
+      group: m.group
     }
   })
 

@@ -13,8 +13,8 @@ import {
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000
 const BACKOFF = 10 * 60 * 1000
 const MIN_MODS = 500 // fewer mods means a page failed to load or changed shape: keep the old copy
-// -2: with frame and weapon pictures
-const file = (): string => platform().dataPath('wiki-data-2.json')
+// -4: mods keep name, tradable, rarity, polarity, drain, rank, text and type (catalog gap filling)
+const file = (): string => platform().dataPath('wiki-data-4.json')
 const empty: WikiData = { mods: {}, frames: {}, weapons: {} }
 
 // Module name as used by buildWikiData → wiki page

@@ -8,7 +8,7 @@ import { onWikiDataUpdated, peekWikiData } from './wikiData'
 import { slugFromName } from './marketSlug'
 import { peekItemLookup } from './itemLookup'
 import { slugFor } from '../renderer/src/itemLookup'
-import { WIKI_WARES } from './syndicateWares'
+import { onWikiWaresUpdated, peekWikiWares } from './wikiWares'
 import { loadDeExport } from './deExport'
 import { fillMissing } from './deExportParse'
 import {
@@ -279,6 +279,7 @@ export interface ShopItem {
   kind: ShopKind // tab in the shop pop-up
   card?: ShopCard // mods and arcanes: what their card shows
   cost?: number // standing, where known
+  currency?: string // what cost is paid in when not standing (Nightcap: Fergolyte)
   rank?: number // syndicate rank needed
 }
 export interface ShopCard {
@@ -318,6 +319,7 @@ export function resetGameDataImages(): void {
 onCatalogUpdated(resetGameDataImages)
 onDropTablesUpdated(resetGameDataImages)
 onWikiDataUpdated(resetGameDataImages)
+onWikiWaresUpdated(resetGameDataImages)
 
 // the market slug by unique name (else wording rules); a plain name slug before item meta exists
 const shopSlug = (uniqueName: string | undefined, name: string): string => {
@@ -360,10 +362,10 @@ export function getSyndicateShop(): Record<string, ShopItem[]> {
   // wares the favours list lacks: the wiki's lists fill in
   const byItemName = new Map<string, CatalogItem>()
   for (const i of Object.values(cat)) if (!byItemName.has(i.name)) byItemName.set(i.name, i)
-  for (const [key, wares] of Object.entries(WIKI_WARES)) {
+  for (const [key, wares] of Object.entries(peekWikiWares())) {
     const list = (out[key] ??= [])
     const have = new Set(list.map((x) => x.name.toLowerCase()))
-    for (const [name, from, cost, rank, wikiFile] of wares) {
+    for (const [name, from, cost, rank, wikiFile, currency] of wares) {
       if (have.has(name.toLowerCase())) continue
       const i = byItemName.get(name)
       // blueprints and parts aren't stored by their shop name: picture of the item they build
@@ -379,6 +381,7 @@ export function getSyndicateShop(): Record<string, ShopItem[]> {
         kind,
         card: shopCard(kind, i),
         cost,
+        currency,
         rank
       })
     }

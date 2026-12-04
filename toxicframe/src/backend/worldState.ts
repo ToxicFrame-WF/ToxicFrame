@@ -1,6 +1,7 @@
 import { platform } from './platform/platform'
 import { derived, readExport } from './browseExports'
 import { shared } from './shared'
+import { noteBuildLabel } from './wikiWares'
 import {
   buildWorldState,
   challengeName,
@@ -199,6 +200,7 @@ async function loadWorldState(): Promise<WorldState | null> {
     ])
     if (!res.ok) throw new Error(`DE world state returned ${res.status}`)
     const ws: any = await res.json()
+    void noteBuildLabel(ws.BuildLabel)
     const oracle = await fetchOracle(
       (id) => n.nodes[id]?.value ?? id,
       (id) => n.nodes[id]?.type ?? '',

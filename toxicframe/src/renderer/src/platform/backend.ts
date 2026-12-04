@@ -34,10 +34,12 @@ import {
 } from '../../../backend/logWatcher.ts'
 import { autoTrackTrade } from '../../../backend/autoTrack.ts'
 import { rivenHandlers } from '../../../backend/handlers/rivens.ts'
+import { refreshItemData } from '../../../backend/itemSources.ts'
 import { startSniper } from '../../../backend/rivenSniper.ts'
 import { appHandlers } from '../../../backend/handlers/app.ts'
 import { overlayHandlers } from '../../../backend/handlers/overlay.ts'
-import { ensureWindow, registerOverlayHotkey } from '../../../backend/overlay.ts'
+import { registerOverlayHotkey, syncOverlayWindow } from '../../../backend/overlay.ts'
+import { isWarframeRunning } from '../../../backend/gameProcess.ts'
 import {
   onGameEvent,
   showRecommend,
@@ -75,12 +77,17 @@ async function main(): Promise<void> {
   }
   startAccountEvents()
   startSniper()
+  // the app runs for days: re-check the weekly sources (each downloads only when due)
+  setInterval(() => void refreshItemData(), 6 * 60 * 60 * 1000)
   setForegroundCheck(isWarframeForeground)
   setGameEventHandler(onGameEvent)
   registerOverlayHotkey(isWarframeForeground, showRecommend, toggleRivenPanel)
   // after startup
   setTimeout(() => {
-    ensureWindow()
+    // the overlay window lives only while Warframe runs
+    const syncOverlay = (): void => void isWarframeRunning().then(syncOverlayWindow, () => {})
+    syncOverlay()
+    setInterval(syncOverlay, 5000)
     startScreenWatch() // idle until setupDone
     if (getPrefs().setupDone) warmOcr()
   }, 5000)

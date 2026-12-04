@@ -1,14 +1,41 @@
 // Parser for the Lua table literals in the wiki's data modules, and the extraction of the few
 // wiki-only fields the app needs. Pure (no Electron) so tests can import it.
+import type { AttackMode } from './weaponStats'
+
 export type LuaValue = string | number | boolean | null | LuaValue[] | { [k: string]: LuaValue }
 
 export interface WikiData {
-  mods: Record<string, { image?: string; link?: string }>
+  mods: Record<
+    string,
+    {
+      image?: string
+      link?: string
+      name?: string
+      tradable?: boolean
+      rarity?: string
+      polarity?: string
+      baseDrain?: number
+      maxRank?: number
+      description?: string
+      type?: string
+      augment?: boolean
+    }
+  >
   frames: Record<
     string,
     { polarities?: string[]; aura?: string; exilus?: string; link?: string; image?: string }
   >
-  weapons: Record<string, { polarities?: string[]; exilus?: string; link?: string; image?: string }>
+  weapons: Record<
+    string,
+    {
+      polarities?: string[]
+      exilus?: string
+      link?: string
+      image?: string
+      kind?: string // wiki Class: Rifle, Pistol, Bow ...
+      attacks?: AttackMode[]
+    }
+  >
 }
 
 const ESC: Record<string, string> = { n: '\n', t: '\t', r: '\r' }
@@ -177,6 +204,33 @@ const url = (link: string | undefined): string | undefined =>
 const img = (file: string | undefined): string | undefined =>
   file && `https://wiki.warframe.com/images/${encodeURIComponent(file)}`
 
+const num = (v: LuaValue | undefined): number | undefined => (typeof v === 'number' ? v : undefined)
+const pct = (v: LuaValue | undefined): number | undefined =>
+  typeof v === 'number' ? Math.round(v * 10000) / 100 : undefined // wiki fractions -> percent
+
+// Wiki Attacks list -> small per-mode stats; attacks without damage are dropped.
+function attacksOf(v: LuaValue | undefined): AttackMode[] {
+  if (!Array.isArray(v)) return []
+  const out: AttackMode[] = []
+  for (const a of v) {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) continue
+    const damage: Record<string, number> = {}
+    const d = a.Damage
+    if (d && typeof d === 'object' && !Array.isArray(d))
+      for (const [k, x] of Object.entries(d)) if (typeof x === 'number') damage[k.toLowerCase()] = x
+    if (!Object.keys(damage).length) continue
+    out.push({
+      name: str(a.AttackName) ?? 'Attack',
+      crit: pct(a.CritChance),
+      critMult: num(a.CritMultiplier),
+      status: pct(a.StatusChance),
+      fireRate: num(a.FireRate),
+      damage
+    })
+  }
+  return out
+}
+
 // Which module fills which part of WikiData. Weapon modules are the per-slot subpages
 // (Weapons/data/primary …) since Module:Weapons/data itself is only code.
 export const MODS_MODULES = ['Mods', 'Arcane']
@@ -204,11 +258,21 @@ export function buildWikiData(modules: Record<string, string>): WikiData {
   each(MODS_MODULES, (e, id) => {
     const image = img(str(e.Image))
     const link = url(str(e.Link))
-    if (image || link)
-      out.mods[id] = {
-        ...(image && { image }),
-        ...(link && { link })
-      }
+    const rarity = str(e.Rarity)?.split(/\s+/)[0] // a few entries list several
+    const m = {
+      ...(image && { image }),
+      ...(link && { link }),
+      ...(str(e.Name) && { name: str(e.Name) }),
+      ...(typeof e.Tradable === 'boolean' && { tradable: e.Tradable }),
+      ...(rarity && { rarity }),
+      ...(pol(e.Polarity) && { polarity: pol(e.Polarity) }),
+      ...(num(e.BaseDrain) !== undefined && { baseDrain: num(e.BaseDrain) }),
+      ...(num(e.MaxRank) !== undefined && { maxRank: num(e.MaxRank) }),
+      ...(str(e.Description) && { description: str(e.Description) }),
+      ...(str(e.Type) && { type: str(e.Type) }),
+      ...(e.IsAbilityAugment === true && { augment: true })
+    }
+    if (Object.keys(m).length) out.mods[id] = m
   })
   each(FRAME_MODULES, (e, id) => {
     const link = url(str(e.Link))
@@ -222,7 +286,10 @@ export function buildWikiData(modules: Record<string, string>): WikiData {
   })
   each(WEAPON_MODULES, (e, id) => {
     const link = url(str(e.Link))
+    const attacks = attacksOf(e.Attacks)
     out.weapons[id] = {
+      ...(str(e.Class) && { kind: str(e.Class) }),
+      ...(attacks.length && { attacks }),
       ...(pols(e.Polarities) && { polarities: pols(e.Polarities) }),
       ...(pol(e.ExilusPolarity) && { exilus: pol(e.ExilusPolarity) }),
       ...(link && { link }),

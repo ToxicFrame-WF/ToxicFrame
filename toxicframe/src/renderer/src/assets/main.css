@@ -39,17 +39,21 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
-/* slim scrollbars */
+/* slim scrollbars: an 8px thumb with 5px of clear space around it (content and frame never touch
+   it), only where a scrollbar shows, so no list needs its own padding */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 18px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
   margin: 10px 0; /* keeps the track away from rounded corners */
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-slate-700);
-  border-radius: 4px;
+  background-color: var(--color-slate-700);
+  background-clip: padding-box;
+  border: 5px solid transparent; /* even on all sides, or the rounded ends get skewed */
+  border-radius: 9px;
+  min-height: 40px; /* long lists: the thumb stays easy to grab */
 }
 
 /* "Enter Neo-Toxik" (Settings > Other): neon-on-black, hard corners, condensed caps.
@@ -492,7 +496,8 @@ body {
   border-color: rgb(196 69 63 / 0.35) !important;
 }
 :root[data-mode='neotoxik'] main .nc-card-body .rounded-xl::before,
-:root[data-mode='neotoxik'] main .nc-card-body .rounded-2xl::before {
+:root[data-mode='neotoxik'] main .nc-card-body .rounded-2xl::before,
+:root[data-mode='neotoxik'] main .nc-notick::before {
   display: none;
 }
 
@@ -535,10 +540,10 @@ body {
 
 /* one scrollbar look everywhere in Neo-Toxik (page panel and right sidebar alike) */
 :root[data-mode='neotoxik'] ::-webkit-scrollbar-thumb {
-  background: rgb(255 77 90 / 0.35);
+  background-color: rgb(255 77 90 / 0.35);
 }
 :root[data-mode='neotoxik'] ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 77 90 / 0.6);
+  background-color: rgb(255 77 90 / 0.6);
 }
 
 /* a control drawn without the Neo-Toxik field frame (e.g. the market status picker's select) */

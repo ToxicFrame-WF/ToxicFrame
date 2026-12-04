@@ -22,11 +22,19 @@ export function buildSets(
     if (!list.some(({ id }) => owned.has(id))) continue
     const item = byItem.get(parent)?.item
     const name = item?.name ?? list[0].m.name.split(' ').slice(0, -1).join(' ')
+    // Warframe/Archwing parts exist twice (built ...Component and unbuilt ...Blueprint): one part,
+    // owned = both summed (an unbuilt blueprint is one build away, market lists the blueprint)
+    const ids = new Set(list.map((x) => x.id))
     const setParts = list
+      .filter(
+        ({ id }) => !(/Blueprint$/.test(id) && ids.has(id.replace(/Blueprint$/, 'Component')))
+      )
       .map(({ id, m }) => ({
         name: m.name.startsWith(name) ? m.name.slice(name.length).trim() : m.name,
         image: m.image,
-        have: owned.get(id) ?? 0,
+        have:
+          (owned.get(id) ?? 0) +
+          (/Component$/.test(id) ? (owned.get(id.replace(/Component$/, 'Blueprint')) ?? 0) : 0),
         need: m.need ?? 1,
         slug: m.slug
       }))

@@ -100,7 +100,9 @@ const savedFile = (): string => platform().dataPath('contracts-saved.json')
 export async function getSavedContracts(): Promise<ContractsResult | null> {
   try {
     const s = await readJson<{ at: number; slug?: string; contracts: Contract[] }>(savedFile())
-    if (!s || !s.slug || s.slug !== getWfmSlug()) return null // another account's list
+    // the account is known only after a network check: until then (or offline) the list shows
+    const me = getWfmSlug()
+    if (!s || !s.slug || (me && s.slug !== me)) return null // another account's list
     return { ok: true, contracts: s.contracts, savedAt: s.at }
   } catch {
     return null

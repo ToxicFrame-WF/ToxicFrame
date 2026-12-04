@@ -11,6 +11,7 @@ import { onWikiDataUpdated, peekWikiData } from './wikiData'
 import { onModStatsUpdated, peekModStats } from './modStats'
 import { peekItemLookup } from './itemLookup'
 import { getSyndicateShop } from './gameData'
+import { onWikiWaresUpdated, peekWikiWares } from './wikiWares'
 import {
   buildInventoryMeta,
   buildItemDetail,
@@ -39,7 +40,8 @@ function sources(): Sources | null {
     modStats: peekModStats(),
     lookup: peekItemLookup(),
     image: (u) => imageFor(u),
-    shops: getSyndicateShop
+    shops: getSyndicateShop,
+    wares: peekWikiWares
   }
 }
 
@@ -87,7 +89,13 @@ export function resetInventoryMetaImages(): void {
   resourceCache = null
   shardCache = null
 }
-for (const on of [onCatalogUpdated, onDropTablesUpdated, onWikiDataUpdated, onModStatsUpdated])
+for (const on of [
+  onCatalogUpdated,
+  onDropTablesUpdated,
+  onWikiDataUpdated,
+  onModStatsUpdated,
+  onWikiWaresUpdated
+])
   on(resetInventoryMetaImages)
 
 // Archon shard colours with their inventory unique names, images and effect tables (regular +

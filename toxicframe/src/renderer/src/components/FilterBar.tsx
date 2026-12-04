@@ -18,15 +18,14 @@ export function FiltersButton({
     <button
       onClick={onClick}
       aria-expanded={open}
-      className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${
-        open || active
-          ? 'border-violet-400/60 bg-violet-500/20 text-violet-200'
-          : 'border-slate-600 bg-slate-900/60 hover:bg-slate-800'
+      // same outline and fill as the Sort dropdown (Dropdown.tsx); open or filtering lights it up
+      className={`nc-quiet flex items-center gap-2 border px-3 py-2 text-sm font-bold !normal-case !tracking-normal hover:border-cyan-300 ${
+        open || active ? 'border-cyan-300 bg-cyan-400/10' : 'border-cyan-400/60 bg-black/40'
       }`}
     >
       ▼ Filters
       {count !== undefined && count > 0 && (
-        <span className="rounded bg-violet-600 px-1.5 text-xs text-white">{count}</span>
+        <span className="bg-cyan-400/25 px-1.5 text-xs text-cyan-100">{count}</span>
       )}
     </button>
   )

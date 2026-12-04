@@ -2,6 +2,36 @@
 
 What changed in each ToxicFrame release, newest first. Full notes and downloads: [Releases](https://github.com/ToxicFrame-WF/ToxicFrame/releases).
 
+## [1.0.1] - 2026-12-04
+
+Faster pages, less memory, and a round of trading improvements.
+
+### Added
+- **My orders:** undercut by a percentage (0 % = match the lowest seller), and **Raise** for orders priced well under the lowest seller, per row or in bulk. Each order is re-checked live before it changes.
+- **My orders:** when you're offline or invisible on warframe.market, the page says so, with **Go online** and **In game** buttons.
+- **New Items:** choose what the toast reports in Settings › New Items (relics by era, mods and arcanes by rarity, Prime and other parts, misc, resources, rivens, Archon shards). Rivens, shards and resource gains now show in the toast.
+- **Stats:** Steel Essence and Kuva balances.
+- **Syndicate shop:** Nightcap's wares (priced in Fergolyte), and sorting by platinum per 1,000 standing. Shop lists now come from the wiki and update soon after game updates.
+- **Weekly tracker:** this week's Archon shard colour.
+- **Rivens:** "Find similar" works for weapon variants (Prime, Kuva, Tenet …).
+- **Inventory:** "Not tradable" tag, and "No orders at rank N" with the price at the nearest traded rank.
+- **Weapons:** one tab per attack mode, from the wiki. Mods missing from DE's data (e.g. Cold Front) are filled in from the wiki.
+
+### Changed
+- **Speed:** Inventory, Relics, Resources, Arbitration schedule and the Stats trade list draw as you scroll instead of all at once (Inventory Mods tab 6.7 s → 0.1 s, Relics 10.7 s → 0.4 s). Prices arriving no longer redraw whole pages.
+- **Memory:** the overlay window only exists while Warframe is running (saves about 70 MB the rest of the time).
+- **Rivens:** one **Stash** tab; your veiled rivens are under the "Veiled (N)" button, with their market prices.
+- **My orders:** calmer rows (only orders that need you stand out), one wording in the Market column ("lowest 15p · you +2"), and "Net worth of listings" in the summary.
+- **My orders / My contracts:** your saved list shows instantly, also right after start and while offline, with an "Updating…" note top right until the live list arrives. My contracts' Bulk actions and List a Riven sit next to the search box.
+- **Inventory:** the total value sits top right; Ducats only show where items have ducats.
+- Every sortable list has the same sort control with a reverse button; filter and sort buttons look the same everywhere. Item data refreshes without restarting the app.
+
+### Fixed
+- **My contracts:** loading your contracts failed with an authorisation error.
+- **Prices:** large price loads (Relics, Sets) could show "!" instead of a price.
+- **Inventory:** Misc listed weapons you'd already levelled or forma'd (they can't be traded); Warframe sets listed some parts twice; the list no longer jumps to the top while you search.
+- Links on Market activity didn't open; scrollbars no longer touch content or frames.
+
 ## [1.0.0] - 2026-12-01
 
 Rebuilt on a new base (Tauri instead of Electron): the same app and features, a 6 MB installer instead of 123 MB, a faster start, and automatic updates.

@@ -12,7 +12,7 @@ export interface ItemMetaEntry {
 export type ItemMeta = Record<string, ItemMetaEntry>
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
-const CACHE_VERSION = 4 // bump when the saved shape or icon choice changes
+const CACHE_VERSION = 5 // bump when the saved shape or icon choice changes
 const ASSETS = 'https://warframe.market/static/assets/'
 let meta: ItemMeta | null = null
 let peeked: ItemMeta | null | undefined

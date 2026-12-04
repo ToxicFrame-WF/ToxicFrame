@@ -11,7 +11,9 @@ const PAGES: Record<string, string> = {
   platinum: 'Platinum',
   endo: 'Endo',
   credits: 'Credits',
-  vitus: 'Vitus Essence'
+  vitus: 'Vitus Essence',
+  steelEssence: 'Steel Essence',
+  kuva: 'Kuva'
 }
 const WIKI = 'https://wiki.warframe.com'
 // Exact wiki files for the currencies, used when the page lookup finds nothing.
@@ -19,7 +21,9 @@ const FILES: Record<string, string> = {
   endo: 'Endo.png',
   aya: 'Aya.png',
   credits: 'Credits.png',
-  vitus: 'VitusEssence.png'
+  vitus: 'VitusEssence.png',
+  steelEssence: 'SteelEssence.png',
+  kuva: 'Kuva.png'
 }
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 const file = (): string => platform().dataPath('planet-icons.json')

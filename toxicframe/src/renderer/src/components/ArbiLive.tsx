@@ -340,7 +340,7 @@ export default function ArbiLive(): React.JSX.Element {
   if (!run)
     return (
       <div className="p-5 text-slate-100">
-        <div className="rounded-xl border border-slate-700 bg-slate-800/50 p-10 text-center">
+        <div className="nc-notick rounded-xl border border-slate-700 bg-slate-800/50 p-10 text-center">
           <div className="text-xl font-bold">Waiting for an Arbitration</div>
           <p className="mt-2 text-sm text-slate-300">
             This page fills in when you load into one. It reads the game log, nothing else.

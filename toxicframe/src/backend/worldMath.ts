@@ -34,6 +34,13 @@ export function rollCycles(d: WorldState, now = Date.now()): WorldState {
 const VALLIS_EPOCH = Date.UTC(2018, 10, 10, 8, 13, 48)
 const VALLIS_LOOP = 1_600_000
 const VALLIS_WARM = 400_000
+// DE's LiteSorties boss ("SORTIE_BOSS_AMAR") -> this week's Archon
+export function archonBoss(raw?: string): 'Amar' | 'Nira' | 'Boreal' | undefined {
+  return ({ AMAR: 'Amar', NIRA: 'Nira', BOREAL: 'Boreal' } as const)[
+    String(raw).replace('SORTIE_BOSS_', '') as 'AMAR'
+  ]
+}
+
 export function vallisCycle(now = Date.now()): Cycle {
   const t = (((now - VALLIS_EPOCH) % VALLIS_LOOP) + VALLIS_LOOP) % VALLIS_LOOP
   const start = now - t
@@ -97,6 +104,7 @@ export interface WorldState {
     inventory: StockItem[]
   }
   sortieExpiry?: string
+  archonBoss?: 'Amar' | 'Nira' | 'Boreal'
   prime?: { active: boolean; expiry: string; items: StockItem[] } // Prime Resurgence
   circuit?: { warframes: StockItem[]; weapons: StockItem[] } // this week's Circuit rewards
   fissures: Fissure[]
@@ -365,6 +373,7 @@ export function buildWorldState(ws: any, N: Names, L: Lookups, now = Date.now())
         }
       : undefined,
     sortieExpiry: date(ws.Sorties?.[0]?.Expiry),
+    archonBoss: archonBoss(ws.LiteSorties?.[0]?.Boss),
     prime: vault
       ? {
           active: live(vault, now),

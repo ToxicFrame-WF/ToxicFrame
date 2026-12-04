@@ -1,0 +1,9 @@
+{{SynOfferBoxF|VaporSpecter.png|Vapor Specter|Vapor Specter X 10 Blueprint|50|Rank 2: Curious|blueprint = t}}
+{{SynOfferBoxF|Onemind.png|Onemind|Onemind|25|Rank 2: Curious}}
+{{SynOfferBoxF|Shooms.png|Shooms|Shooms|25|Rank 2: Curious}}
+{{SynOfferBoxF|OnemindPoster.png|Decoration|Onemind Poster|25|Rank 2: Curious}}
+{{SynOfferBoxF|ShoomsPoster.png|Decoration|Shooms Poster|25|Rank 2: Curious}}
+{{SynOfferBoxF|Arbucep.png|Arbucep|Arbucep Blueprint|220|Rank 3: Seeker|blueprint = t}}
+{{SynOfferBoxF|Kuva.png|Kuva|Kuva|75|Rank 3: Seeker}}
+{{SynOfferBoxF|AyatanChattrakaSculpture.png|Ayatan Treasures|Ayatan Chattraka Sculpture|75|Rank 3: Seeker}}
+{{SynOfferBox|WinterSpear.png|Captura|Some Scene|1|Rank 1: X}}

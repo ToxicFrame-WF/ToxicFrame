@@ -16,7 +16,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 dirs = "7" # same folder as Tauri's path().data_dir(), usable before the app (and its windows) exist
 tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-http = "2"
+# unsafe-headers: without it warframe.market v1 answered 401 to every logged-in contract call
+# (likely the plugin's added Origin header; found 2026-12-03)
+tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 xcap = "0.9.11"

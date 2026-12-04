@@ -210,6 +210,11 @@ export const TESHIN: Ware[] = [
 // Bird 3: one Archon shard a week for 30,000 Cavia standing, 3-week loop from 12 Sep 2022
 export const BIRD3 = ['Azure', 'Amber', 'Crimson']
 
+// the week's Archon decides the shard colour (unknown: Crimson)
+export function archonShardColour(boss?: string): string {
+  return { Amar: 'Crimson', Nira: 'Amber', Boreal: 'Azure' }[boss ?? ''] ?? 'Crimson'
+}
+
 export function teshinOffer(now = Date.now()): { now: Ware; next: Ware } {
   const i = rotation('2020-11-16', 8, now)
   return { now: TESHIN[i], next: TESHIN[(i + 1) % 8] }

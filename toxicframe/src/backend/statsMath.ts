@@ -11,6 +11,8 @@ export interface DayStat {
   endo: number
   aya: number
   vitus: number
+  steelEssence?: number // optional: days saved before these were tracked have none
+  kuva?: number
   relicsOpened: number
   mr?: number // mastery rank that day (from AlecaFrame imports)
   completion?: number // prime completion % that day (from AlecaFrame imports)

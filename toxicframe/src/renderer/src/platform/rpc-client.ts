@@ -38,6 +38,10 @@ function whenReady(): Promise<void> {
   return ready
 }
 
+// prices wait in the backend's warframe.market queue (~0.4 s each, hundreds at once); each
+// fetch there has its own 20 s timeout, so the call always ends
+const SLOW: Record<string, number> = { 'prices:get': 30 * 60_000 }
+
 export async function rpc(channel: string, ...args: unknown[]): Promise<unknown> {
   await whenReady()
   const id = `${label()}-${++seq}-${Date.now()}`
@@ -45,7 +49,7 @@ export async function rpc(channel: string, ...args: unknown[]): Promise<unknown>
     const t = setTimeout(() => {
       pending.delete(id)
       fail(new Error(`rpc ${channel}: timed out`))
-    }, 30_000)
+    }, SLOW[channel] ?? 30_000)
     pending.set(id, {
       ok: (v) => (clearTimeout(t), ok(v)),
       fail: (e) => (clearTimeout(t), fail(e))

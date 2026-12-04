@@ -1,8 +1,9 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
-import Dropdown from './Dropdown'
 import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import * as cache from '../apiCache'
 import { buildSets } from '../hooks/buildSets'
 import { useMastery } from '../hooks/useMastery'
@@ -10,7 +11,8 @@ import Icon from './Icon'
 import { confirmBox } from './confirmBox'
 import { priceKey, requestPrices, usePriceStore } from '../hooks/priceStore'
 import { usePersisted } from '../hooks/usePersisted'
-import { useSettings } from '../settings'
+import { updateSettings, useSettings } from '../settings'
+import { raiseTarget, undercutTarget } from '../undercutPrice'
 import { useItemMeta } from '../hooks/useItemMeta'
 import { useInventory } from '../hooks/useInventory'
 import { useInventoryItems } from '../hooks/useInventoryItems'
@@ -63,7 +65,7 @@ export default function MyOrders({
 }): React.JSX.Element {
   const meta = useItemMeta()
   const { get } = usePriceStore()
-  const rankAware = useSettings().rankAware
+  const { rankAware, undercutPct: pct } = useSettings()
   const [loading, setLoading] = useState(true)
   // the last result of this session shows at once when you come back; the live one replaces it
   const [result, setResult] = useState<MyOrdersResult | null>(lastOrders)
@@ -72,6 +74,7 @@ export default function MyOrders({
   }, [result])
   const [cat, setCat] = usePersisted<Cat>('MyOrders.cat', 'All')
   const [query, setQuery] = useState('')
+  const [sortReverse, setSortReverse] = usePersisted('MyOrders.sortReverse', false)
   const [sort, setSort] = usePersisted<Sort>('MyOrders.sort2', 'attention') // new key: the old one kept 'name' from before Attention existed
   const [showFilters, setShowFilters] = useState(false)
   const [typeFilter, setTypeFilter] = usePersisted<TypeFilter>('MyOrders.typeFilter', 'all')
@@ -146,7 +149,7 @@ export default function MyOrders({
       (orders) => orders.filter((x) => x.id !== o.id)
     )
   }
-  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkMode, setBulkMode] = useState<'lower' | 'raise' | null>(null)
   const matchLowest = (o: MyOrder, lowest: number): void => {
     void act(
       o.id,
@@ -298,13 +301,20 @@ export default function MyOrders({
     return p && p !== 'error' ? (p.lowest ?? p.price) : undefined
   }
   const gapOf = (o: MyOrder, lowest?: number | null): number =>
-    o.type === 'sell' && lowest != null && o.platinum > lowest ? o.platinum - lowest : 0
+    o.type === 'sell' && lowest != null && o.platinum > undercutTarget(lowest, pct)
+      ? o.platinum - undercutTarget(lowest, pct)
+      : 0
   const gapRow = (r: Row): number => gapOf(r.order, lowestOf(r.order, r.item))
   const needsAttn = (r: Row): boolean => gapRow(r) > 0 || invShort(r.order, r.item)
 
   const missing = metaReady ? rows.filter((r) => !r.item).length : 0
   const warnCount = haveInventory ? rows.filter((r) => invShort(r.order, r.item)).length : missing
   const undercutCount = rows.filter((r) => r.item && gapRow(r) > 0).length
+  const raiseOf = (o: MyOrder, lowest?: number | null): number | null =>
+    o.type === 'sell' && lowest != null ? raiseTarget(o.platinum, lowest, pct) : null
+  const raiseCount = rows.filter(
+    (r) => r.item && raiseOf(r.order, lowestOf(r.order, r.item))
+  ).length
   const sellCount = rows.filter((r) => r.order.type === 'sell').length
   const buyCount = rows.length - sellCount
   const sellValue = rows
@@ -332,6 +342,7 @@ export default function MyOrders({
               a.item!.name.localeCompare(b.item!.name)
             : a.item!.name.localeCompare(b.item!.name)
     )
+  if (sortReverse) shown.reverse()
 
   if (result && !result.ok) {
     const needsLink = result.error?.startsWith('Link your') || result.error?.includes('expired')
@@ -368,6 +379,7 @@ export default function MyOrders({
     const lowest = lowestOf(order, item)
     const gap = gapOf(order, lowest)
     const undercut = gap > 0
+    const raise = raiseOf(order, lowest)
     const busy = busyIds.has(order.id)
     const editing = editId === order.id
     const sell = order.type === 'sell'
@@ -404,15 +416,12 @@ export default function MyOrders({
               {order.rank != null && (
                 <span className="shrink-0 text-xs text-slate-400">R{order.rank}</span>
               )}
-              <span
-                className={`shrink-0 rounded border px-1 text-[10px] leading-4 font-semibold ${
-                  sell
-                    ? 'border-rose-400/40 text-rose-300'
-                    : 'border-emerald-400/40 text-emerald-300'
-                }`}
-              >
-                {sell ? 'SELL' : 'BUY'}
-              </span>
+              {/* sell is the default: only buy orders get a tag */}
+              {!sell && (
+                <span className="shrink-0 rounded border border-emerald-400/40 px-1 text-[10px] leading-4 font-semibold text-emerald-300">
+                  BUY
+                </span>
+              )}
             </span>
 
             {/* qty, price: click to edit */}
@@ -450,17 +459,25 @@ export default function MyOrders({
             <span className="text-center text-xs font-semibold">
               {sell ? (
                 lowest != null ? (
-                  undercut ? (
-                    <span className="text-amber-300" title="Someone is selling cheaper">
-                      lowest {lowest}p (+{gap})
-                    </span>
-                  ) : (
-                    <span className="text-emerald-300">
-                      {order.platinum === lowest
-                        ? '= lowest'
-                        : `you're cheapest (−${lowest - order.platinum})`}
-                    </span>
-                  )
+                  // one wording for every row; the colour says good (green) or act (amber).
+                  // With an undercut % you can be at or under the lowest and still above the target.
+                  <span
+                    className={undercut ? 'text-amber-300' : 'text-emerald-300'}
+                    title={
+                      !undercut
+                        ? undefined
+                        : order.platinum > lowest
+                          ? 'Someone is selling cheaper'
+                          : `Not ${pct}% under the lowest seller yet`
+                    }
+                  >
+                    lowest {lowest}p · you{' '}
+                    {order.platinum === lowest
+                      ? '='
+                      : order.platinum > lowest
+                        ? `+${order.platinum - lowest}`
+                        : `−${lowest - order.platinum}`}
+                  </span>
                 ) : (
                   <span className="text-slate-400">
                     {item && get(priceKey(item.slug, order.rank)) === 'error' ? '!' : '…'}
@@ -497,15 +514,27 @@ export default function MyOrders({
                   {undercut && (
                     <button
                       disabled={busy}
-                      onClick={() => matchLowest(order, lowest!)}
-                      title={`Lower your price to ${lowest}${
+                      onClick={() => matchLowest(order, undercutTarget(lowest!, pct))}
+                      title={`Lower your price to ${undercutTarget(lowest!, pct)}${
+                        pct > 0 ? ` (${pct}% under the lowest, ${lowest}p)` : ''
+                      }${
                         median != null && lowest! < median * 0.85
                           ? `. The lowest is well under the 7-day median (${median}p): ⋯ > Set to median`
                           : ''
                       }`}
                       className="rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-slate-900 hover:bg-amber-400 disabled:opacity-50"
                     >
-                      Match {lowest}
+                      {pct > 0 ? `Undercut → ${undercutTarget(lowest!, pct)}` : `Match ${lowest}`}
+                    </button>
+                  )}
+                  {raise != null && (
+                    <button
+                      disabled={busy}
+                      onClick={() => matchLowest(order, raise)}
+                      title={`Raise your price to ${raise} (lowest seller ${lowest})`}
+                      className={`${btn} !border-cyan-400/70 !text-cyan-300 disabled:opacity-40`}
+                    >
+                      {`Raise → ${raise}`}
                     </button>
                   )}
                   {sell && (
@@ -513,7 +542,8 @@ export default function MyOrders({
                       disabled={busy}
                       onClick={() => soldOne(order)}
                       title="Record one sale (closes 1 unit)"
-                      className={`${btn} text-emerald-300 disabled:opacity-40`}
+                      // green, not the theme's red outline: red is kept for what needs action
+                      className={`${btn} !border-emerald-400/50 !text-emerald-300 disabled:opacity-40`}
                     >
                       Sold 1
                     </button>
@@ -574,6 +604,8 @@ export default function MyOrders({
     </NcCard>
   )
   const attn = sort === 'attention' ? shown.filter(needsAttn) : []
+  // shown only after the saved copy has loaded, when the page frame's header is in the DOM
+  const savedHead = result?.savedAt ? document.querySelector('main .nc-screen-head') : null
 
   return (
     <div className="p-5 text-slate-100">
@@ -581,13 +613,34 @@ export default function MyOrders({
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <h1 className="mr-1 text-2xl font-bold">My orders</h1>
         <span className="inline-flex items-center gap-1 text-sm text-slate-300">
-          Listed <b className="text-slate-100">{sellValue}</b>
+          Net worth of listings <b className="text-slate-100">{sellValue}</b>
           <PlatIcon size={14} /> · {sellCount} sell · {buyCount} buy ·{' '}
           <b className="text-slate-100">
             {visibleCount}/{rows.length}
           </b>{' '}
           visible
         </span>
+        {/* only when buyers can't see you; the top bar's menu sets it too */}
+        {presence && presence !== 'online' && presence !== 'ingame' && (
+          <span className="flex items-center gap-2">
+            <span
+              title="You're offline or invisible on warframe.market: buyers can't see your orders"
+              className="text-sm text-amber-300"
+            >
+              ● Offline on warframe.market
+            </span>
+            {/* same height and style as Match undercut / Raise in this row */}
+            {(['online', 'ingame'] as const).map((to) => (
+              <button
+                key={to}
+                onClick={() => void window.api.setWfmPresence(to).then(() => setPub(to))}
+                className={`${btn} h-9 px-4 py-0 text-sm`}
+              >
+                {to === 'online' ? 'Go online' : 'In game'}
+              </button>
+            ))}
+          </span>
+        )}
         {warnCount > 0 && (
           <span
             title="Sell orders where you own fewer than you have listed"
@@ -597,54 +650,52 @@ export default function MyOrders({
           </span>
         )}
         <span className="ml-auto flex items-center gap-2">
+          <label
+            title="Undercut the lowest seller by this %"
+            className="flex items-center gap-1.5 text-sm text-slate-300"
+          >
+            Undercut
+            <input
+              type="number"
+              min={0}
+              max={50}
+              step={1}
+              value={pct}
+              onChange={(e) =>
+                updateSettings({
+                  undercutPct: Math.min(50, Math.max(0, Math.floor(Number(e.target.value)) || 0))
+                })
+              }
+              className="h-9 w-14 rounded-lg border border-slate-600 bg-slate-900/60 px-2 text-sm"
+            />
+            %
+          </label>
           <button
             onClick={load}
             disabled={loading}
             title="Reload your orders"
-            className="rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-50"
+            className="h-9 rounded-lg px-3 border border-slate-600 bg-slate-900/60 text-sm hover:bg-slate-800 disabled:opacity-50"
           >
             ⟳
           </button>
           <button
-            onClick={() => setBulkOpen(true)}
+            onClick={() => setBulkMode('lower')}
             disabled={undercutCount === 0}
-            title="Match the lowest in-game price on many sell orders at once"
-            className={`${btn} px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50`}
+            title={`${pct > 0 ? `Undercut the lowest in-game price by ${pct}%` : 'Match the lowest in-game price'} on many sell orders at once`}
+            className={`${btn} h-9 px-4 py-0 text-sm disabled:cursor-not-allowed disabled:opacity-50`}
           >
             Match undercut ({undercutCount})
           </button>
+          <button
+            onClick={() => setBulkMode('raise')}
+            disabled={raiseCount === 0}
+            title="Raise sell orders that are well under the lowest seller"
+            className={`${btn} h-9 px-4 py-0 text-sm disabled:cursor-not-allowed disabled:opacity-50`}
+          >
+            Raise ({raiseCount})
+          </button>
         </span>
       </div>
-
-      {presence && (
-        <div
-          className={`mb-2 flex items-center gap-3 rounded-lg border px-3 py-1.5 text-xs ${
-            presence === 'online' || presence === 'ingame'
-              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-              : 'border-amber-500/60 bg-amber-500/10 text-amber-200'
-          }`}
-        >
-          {presence === 'ingame' ? (
-            'In game on warframe.market'
-          ) : presence === 'online' ? (
-            'Online on warframe.market'
-          ) : (
-            <>
-              <span>
-                You&apos;re offline/invisible on warframe.market — buyers can&apos;t see your orders
-              </span>
-              <button
-                onClick={() =>
-                  void window.api.setWfmPresence('online').then(() => setPub('online'))
-                }
-                className={`${btn} ml-auto`}
-              >
-                Go online
-              </button>
-            </>
-          )}
-        </div>
-      )}
 
       {/* tabs, search, sort, filters */}
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -667,8 +718,9 @@ export default function MyOrders({
         </div>
         <div className="ml-auto flex items-center gap-2">
           <SearchBox value={query} onChange={setQuery} className="w-44" />
-          <Dropdown
-            label="Sort"
+          <SortControl
+            reverse={sortReverse}
+            onReverse={setSortReverse}
             value={sort}
             onChange={(v) => setSort(v as Sort)}
             options={[
@@ -739,12 +791,16 @@ export default function MyOrders({
         </div>
       )}
       {loading && !result && <p className="p-4 text-sm text-slate-400">Loading your orders…</p>}
-      {result?.savedAt && (
-        <p className="mb-2 text-xs text-amber-300">
-          {result.error ? `${result.error} ` : 'Updating… '}Showing your orders as saved{' '}
-          {new Date(result.savedAt).toLocaleString()}.
-        </p>
-      )}
+      {/* top right of the shared page header, so the page below does not jump */}
+      {result?.savedAt &&
+        savedHead &&
+        createPortal(
+          <p className="ml-auto self-center text-xs text-amber-300">
+            {result.error ? `${result.error} ` : 'Updating… '}Showing your orders as saved{' '}
+            {new Date(result.savedAt).toLocaleString()}.
+          </p>,
+          savedHead
+        )}
       {!loading && result && shown.length === 0 && (
         <p className="p-4 text-sm text-slate-400">
           {rows.length === 0 ? 'You have no orders on warframe.market.' : 'No orders match.'}
@@ -765,8 +821,9 @@ export default function MyOrders({
           shown.length > 0 && group('Orders', shown)
         )}
       </div>
-      {bulkOpen && (
+      {bulkMode && (
         <BulkMatch
+          mode={bulkMode}
           rows={rows
             .filter((r) => r.order.type === 'sell' && r.item)
             .map((r) => ({ ...r, item: { ...r.item!, icon: iconOf(r.item) } }))}
@@ -775,7 +832,7 @@ export default function MyOrders({
               prev ? { ...prev, orders: patch(id, { platinum })(prev.orders) } : prev
             )
           }
-          onClose={() => setBulkOpen(false)}
+          onClose={() => setBulkMode(null)}
         />
       )}
     </div>
@@ -785,15 +842,24 @@ export default function MyOrders({
 // Bulk "match lowest price": a preview from saved prices, then for each ticked order a live
 // re-check (in-game/online sellers, never your own order) before it is changed.
 function BulkMatch({
+  mode,
   rows,
   onApplied,
   onClose
 }: {
+  mode: 'lower' | 'raise'
   rows: { order: MyOrder; item?: { slug: string; name: string; icon?: string } }[]
   onApplied: (id: string, platinum: number) => void
   onClose: () => void
 }): React.JSX.Element {
   const { get } = usePriceStore()
+  const pct = useSettings().undercutPct
+  const raising = mode === 'raise'
+  const title = raising
+    ? `Raise to the lowest price${pct > 0 ? ` (${pct}% under)` : ''}`
+    : pct > 0
+      ? `Undercut lowest price by ${pct}%`
+      : 'Match lowest price'
   const [floor, setFloor] = useState('1')
   const [picked, setPicked] = useState<Set<string> | null>(null)
   const [running, setRunning] = useState(false)
@@ -806,9 +872,22 @@ function BulkMatch({
     .map((r) => {
       const p = get(priceKey(r.item!.slug, rankOf(r.order)))
       const lowest = p && p !== 'error' ? p.lowest : null
-      return { ...r, lowest: lowest ?? null }
+      return {
+        ...r,
+        lowest: lowest ?? null,
+        target:
+          lowest == null
+            ? null
+            : raising
+              ? raiseTarget(r.order.platinum, lowest, pct)
+              : undercutTarget(lowest, pct, min)
+      }
     })
-    .filter((r) => r.lowest != null && r.lowest < r.order.platinum && r.lowest >= min)
+    .filter((r) =>
+      raising
+        ? r.target != null
+        : r.target != null && r.target < r.order.platinum && r.lowest! >= min
+    )
   const chosen = picked ?? new Set(preview.map((r) => r.order.id))
 
   const run = async (): Promise<void> => {
@@ -819,13 +898,24 @@ function BulkMatch({
       setLog((l) => ({ ...l, [id]: 'Checking live price…' }))
       try {
         const live = await window.api.getPrice(r.item!.slug, true, rankOf(r.order))
-        const target = live.lowest
-        if (target == null) {
+        if (live.lowest == null) {
           setLog((l) => ({ ...l, [id]: 'No in-game seller now, unchanged' }))
           continue
         }
-        if (target >= r.order.platinum || target < min) {
-          setLog((l) => ({ ...l, [id]: `Live lowest is ${target}, unchanged` }))
+        if (raising) {
+          const t = raiseTarget(r.order.platinum, live.lowest, pct)
+          if (t == null) {
+            setLog((l) => ({ ...l, [id]: `Live lowest is ${live.lowest}, unchanged` }))
+            continue
+          }
+          const res = await window.api.updateOrder(id, { platinum: t })
+          if (res.ok) onApplied(id, t)
+          setLog((l) => ({ ...l, [id]: res.ok ? `Set to ${t}` : (res.error ?? 'Failed') }))
+          continue
+        }
+        const target = undercutTarget(live.lowest, pct, min)
+        if (target >= r.order.platinum || live.lowest < min) {
+          setLog((l) => ({ ...l, [id]: `Live lowest is ${live.lowest}, unchanged` }))
           continue
         }
         const res = await window.api.updateOrder(id, { platinum: target })
@@ -855,14 +945,14 @@ function BulkMatch({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Match lowest price"
+        aria-label={title}
         className="nc-dialog-card flex max-h-full w-full max-w-2xl flex-col rounded-lg bg-slate-800 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <NcCard title="Match lowest price" className="min-h-0 flex-1">
+        <NcCard title={title} className="min-h-0 flex-1">
           <div className="flex min-h-0 flex-1 flex-col p-5">
             <div className="mb-1 flex items-center justify-between">
-              <div className="text-lg font-semibold">Match lowest price</div>
+              <div className="text-lg font-semibold">{title}</div>
               <button
                 onClick={onClose}
                 disabled={running}
@@ -873,10 +963,12 @@ function BulkMatch({
               </button>
             </div>
             <p className="mb-3 text-xs text-slate-400">
-              Lowers your sell orders to the cheapest in-game or online seller (offline sellers and
-              your own orders are ignored). Each ticked order is re-checked live before it changes.
+              {raising ? 'Raises' : 'Lowers'} your sell orders to{' '}
+              {pct > 0 ? `${pct}% under` : raising ? '1p under' : ''} the cheapest in-game or online
+              seller (offline sellers and your own orders are ignored). Each ticked order is
+              re-checked live before it changes.
             </p>
-            <label className="mb-3 flex items-center gap-2 text-sm">
+            <label className={`mb-3 items-center gap-2 text-sm ${raising ? 'hidden' : 'flex'}`}>
               Never go below
               <input
                 value={floor}
@@ -890,8 +982,11 @@ function BulkMatch({
             <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
               {preview.length === 0 && (
                 <p className="py-6 text-center text-sm text-slate-400">
-                  None of your sell orders are above the saved lowest price. Saved prices load as
-                  you browse; open orders again later if some are still loading.
+                  {raising
+                    ? 'None of your sell orders are well under the saved lowest price.'
+                    : 'None of your sell orders are above the saved lowest price.'}{' '}
+                  Saved prices load as you browse; open orders again later if some are still
+                  loading.
                 </p>
               )}
               {preview.map((r) => {
@@ -920,7 +1015,7 @@ function BulkMatch({
                       )}
                     </span>
                     <span className="shrink-0 tabular-nums">
-                      {r.order.platinum} → <b className="text-sky-300">{r.lowest}</b>
+                      {r.order.platinum} → <b className="text-sky-300">{r.target}</b>
                     </span>
                     {log[id] && (
                       <span

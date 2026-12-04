@@ -57,12 +57,15 @@ export interface Settings {
   staleAfterMinutes: number // inventory counts as old after this long without an update (0 = never)
   keepForCrafting: 'unowned' | 'unmastered' | 'favorites' // Inventory: which parts to hold back from "Safe to list"
   rankAware: boolean // My orders and Compare look at the rank of mods and arcanes
+  undercutPct: number // My orders: undercut the lowest seller by this % (0 = just match)
   arbFavorites: string[] // arbitration nodes you starred, e.g. "Elara (Jupiter)"
-  loadAllItems: boolean // Foundry, Inventory and Relic pages draw every item at once
+  loadAllItems: boolean // the Foundry page draws every item at once (Inventory and Relics always grow as you scroll)
   hideFounders: boolean // Mastery: skip the Founders items unless owned or levelled
   formaLevels: boolean // Mastery: count levels 31-40 that need formas
   arbPrefs: ArbPrefs
   cycleAlerts: { minutes: number; picks: string[] } // picks: "cetus:night" = notify before it starts
+  newItemsHidden: string[] // New items toast: hidden "mod:Common" or whole group "mod:*"
+  newItemsResourceOnly: string[] // New items toast: report only these resources (unique names); empty = all
   arbReminders: number[] // start times (unix seconds) of rotations you set a one-time reminder for
 }
 
@@ -103,6 +106,7 @@ const DEFAULTS: Settings = {
   staleAfterMinutes: 60,
   keepForCrafting: 'unowned',
   rankAware: true,
+  undercutPct: 0,
   loadAllItems: false,
   hideFounders: true,
   formaLevels: true,
@@ -120,7 +124,9 @@ const DEFAULTS: Settings = {
     showInTimers: true
   },
   cycleAlerts: { minutes: 3, picks: [] },
-  arbReminders: []
+  arbReminders: [],
+  newItemsHidden: [],
+  newItemsResourceOnly: []
 }
 
 // Neo-Toxik is the only look; main.css keys its styles on data-mode="neotoxik".

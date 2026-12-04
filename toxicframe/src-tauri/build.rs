@@ -17,6 +17,8 @@ fn main() {
             "capture_area",
             "shot_box",
             "shot_release",
+            "overlay_open",
+            "overlay_close",
             "overlay_show",
             "foreground_window",
             "proc_running",

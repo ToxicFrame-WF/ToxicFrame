@@ -7,6 +7,7 @@
 
 import { platform, readJson } from './platform/platform'
 import { derived, readExport } from './browseExports'
+import { memoFor } from './memoFor'
 
 const JUNCTION_XP = 1000
 
@@ -44,25 +45,27 @@ export function peekStarchart(): StarchartData | null {
   return cache
 }
 
-export async function getStarchartData(): Promise<StarchartData | null> {
-  if (cache) return cache
-  try {
-    // the copy derived() saved on disk, so the data is there even when a refresh fails
-    const d = (await readJson<{ data: StarchartData }>(platform().dataPath('starchart-2.json')))
-      ?.data
-    if ((d?.normalCount ?? 0) > 0) cache = d ?? null
-  } catch {
-    // unreadable: rebuilt below
-  }
-  try {
-    const data = await derived(
-      'starchart-2.json',
-      ['ExportRegions'],
-      async () => build(await readExport('ExportRegions')),
-      (d) => d.normalCount > 0
-    )
-    return data.normalCount > 0 ? (cache = data) : null
-  } catch {
-    return cache // offline with nothing saved: null, the page falls back to node counts
-  }
-}
+export const getStarchartData = memoFor(
+  async (): Promise<StarchartData | null> => {
+    try {
+      // the copy derived() saved on disk, so the data is there even when a refresh fails
+      const d = (await readJson<{ data: StarchartData }>(platform().dataPath('starchart-2.json')))
+        ?.data
+      if ((d?.normalCount ?? 0) > 0) cache = d ?? null
+    } catch {
+      // unreadable: rebuilt below
+    }
+    try {
+      const data = await derived(
+        'starchart-2.json',
+        ['ExportRegions'],
+        async () => build(await readExport('ExportRegions')),
+        (d) => d.normalCount > 0
+      )
+      return data.normalCount > 0 ? (cache = data) : null
+    } catch {
+      return cache // offline with nothing saved: null, the page falls back to node counts
+    }
+  },
+  60 * 60 * 1000
+) // re-checked hourly: derived() downloads only when the export is a week old

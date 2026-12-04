@@ -7,6 +7,8 @@ import { getTrades } from './tradeLog.ts'
 const file = (): string => platform().dataPath('stats-history.json')
 const AYA = '/Lotus/Types/Items/MiscItems/SchismKey'
 const VITUS = '/Lotus/Types/Items/MiscItems/Elitium'
+const STEEL_ESSENCE = '/Lotus/Types/Items/MiscItems/SteelEssence'
+const KUVA = '/Lotus/Types/Items/MiscItems/Kuva'
 const DUCATS = '/Lotus/Types/Items/MiscItems/PrimeBucks' // not PrimeTokens, which is another currency
 
 let history: StatsHistory = { days: {} }
@@ -86,7 +88,9 @@ export async function recordSnapshot(
           ducats: count(DUCATS),
           endo: num(raw.FusionPoints),
           aya: count(AYA),
-          vitus: count(VITUS)
+          vitus: count(VITUS),
+          steelEssence: count(STEEL_ESSENCE),
+          kuva: count(KUVA)
         },
         relicTotal,
         h.lastAt != null ? relicsTraded(getTrades(), h.lastAt) : 0

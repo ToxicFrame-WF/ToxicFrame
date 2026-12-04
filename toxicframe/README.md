@@ -1,6 +1,6 @@
 # ToxicFrame
 
-A Warframe companion desktop app: inventory, relics, mastery, rivens, syndicates, world timers, warframe.market trading with an automatic trade log, and stats. Electron + React + TypeScript + Tailwind CSS v4. Windows for now (the inventory comes from the Rust helper in `../helper`).
+A Warframe companion desktop app: inventory, relics, mastery, rivens, syndicates, world timers, warframe.market trading with an automatic trade log, and stats. Tauri 2 + React + TypeScript + Tailwind CSS v4. Windows for now (the inventory comes from the Rust helper in `src-tauri/helper`).
 
 ## Setup
 

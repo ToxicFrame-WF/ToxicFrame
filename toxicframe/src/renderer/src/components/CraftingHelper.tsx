@@ -1,3 +1,4 @@
+import SortControl from './SortControl'
 import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
 import { useEffect, useMemo, useState } from 'react'
@@ -54,7 +55,7 @@ export default function CraftingHelper(): React.JSX.Element {
   const [tab, setTab] = usePersisted<Tab>('CraftingHelper.tab', 'everything')
   const [query, setQuery] = useState('')
   const [sort, setSort] = usePersisted<Sort>('CraftingHelper.sort', 'name')
-  const [sortOpen, setSortOpen] = useState(false)
+  const [sortReverse, setSortReverse] = usePersisted('CraftingHelper.sortReverse', false)
   const [showFilters, setShowFilters] = useState(false)
   const [types, setTypes] = useState<Set<CompKind>>(new Set())
 
@@ -150,7 +151,7 @@ export default function CraftingHelper(): React.JSX.Element {
         (types.size === 0 || types.has(r.kind)) &&
         (!q || r.name.toLowerCase().includes(q))
     )
-    return list.sort((a, b) =>
+    list.sort((a, b) =>
       sort === 'name'
         ? a.name.localeCompare(b.name)
         : sort === 'goals'
@@ -159,7 +160,8 @@ export default function CraftingHelper(): React.JSX.Element {
             ? b.owned - a.owned
             : b.shortage - a.shortage
     )
-  }, [rows, tab, types, query, sort])
+    return sortReverse ? list.reverse() : list
+  }, [rows, tab, types, query, sort, sortReverse])
 
   return (
     <div className="flex h-full text-slate-100">
@@ -213,34 +215,13 @@ export default function CraftingHelper(): React.JSX.Element {
         <h1 className="mb-3 text-2xl font-bold">Crafting helper</h1>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchBox value={query} onChange={setQuery} placeholder="Search materials" />
-          <div className="relative">
-            <button
-              onClick={() => setSortOpen((o) => !o)}
-              className="flex items-center gap-2 rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-2 text-sm font-semibold hover:bg-slate-800"
-            >
-              {SORTS.find((s) => s.key === sort)?.label}
-              <span className="text-xs">▾</span>
-            </button>
-            {sortOpen && (
-              <div className="absolute right-0 z-10 mt-1 w-48 rounded-lg border border-slate-600 bg-slate-900 p-1 shadow-xl">
-                {SORTS.map((s) => (
-                  <button
-                    key={s.key}
-                    onClick={() => {
-                      setSort(s.key)
-                      setSortOpen(false)
-                    }}
-                    className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-sm ${
-                      sort === s.key ? 'bg-violet-600 text-white' : 'hover:bg-slate-800'
-                    }`}
-                  >
-                    {s.label}
-                    {sort === s.key && <span>✓</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <SortControl
+            reverse={sortReverse}
+            onReverse={setSortReverse}
+            value={sort}
+            onChange={(v) => setSort(v as typeof sort)}
+            options={SORTS.map((s) => ({ value: s.key, label: s.label }))}
+          />
           <FiltersButton
             open={showFilters}
             active={types.size > 0}

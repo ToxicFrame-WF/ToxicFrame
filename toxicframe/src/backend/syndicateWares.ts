@@ -1,10 +1,10 @@
 // Syndicate wares the drop data lacks, generated from the wiki pages' SynOfferBox entries
-// (wiki.warframe.com/w/Bird_3, /w/Entrati, /w/Solaris_United, /w/Ostron, /w/The_Quills, /w/Vox_Solaris_(Syndicate), /w/Necraloid; The Hex members: /w/Amir, /w/Eleanor, /w/Minerva, /w/Quincy, /w/Velimir).
+// (wiki.warframe.com/w/Bird_3, /w/Nightcap, /w/Entrati, /w/Solaris_United, /w/Ostron, /w/The_Quills, /w/Vox_Solaris_(Syndicate), /w/Necraloid; The Hex members: /w/Amir, /w/Eleanor, /w/Minerva, /w/Quincy, /w/Velimir).
 // Sigils, Captura scenes, glyphs, K-Drive skins and cosmetic armour left out.
 // shortcut: a hand-refreshed copy, regenerate when the wiki lists change.
-// [name, item to take the picture from ("" = same as name), standing cost, rank,
-//  the wiki's own picture file (used when the item data has no picture)]
-export const WIKI_WARES: Record<string, [string, string, number, number, string][]> = {
+// [name, item to take the picture from ("" = same as name), cost, rank,
+//  the wiki's own picture file (used when the item data has no picture), currency (default standing)]
+export const WIKI_WARES: Record<string, [string, string, number, number, string, string?][]> = {
   Cavia: [
     ['Melee Retaliation', '', 5000, 3, 'MeleeRetaliation.png'],
     ['Melee Fortification', '', 5000, 3, 'MeleeFortification.png'],
@@ -656,5 +656,45 @@ export const WIKI_WARES: Record<string, [string, string, number, number, string]
     ['Potted Plant', 'Decorations', 5000, 5, 'PottedPlant(Tall,BlackPot).png'],
     ['Potted Plant (Short, White Pot)', 'Decorations', 5000, 5, 'PottedPlant(Short,WhitePot).png'],
     ['Normal Office Chair', 'Decorations', 10000, 5, 'NormalOfficeChair.png']
+  ],
+  // Fergolyte, not standing; rank comes from the Field Guide. Captura, posters and nursery plants left out
+  Nightcap: [
+    ["Devil's Cap", '', 10, 0, "Devil'sCap.png", 'Fergolyte'],
+    ['Dull Button', '', 10, 0, 'DullButton.png', 'Fergolyte'],
+    ['Ironwood', '', 10, 0, 'Ironwood.png', 'Fergolyte'],
+    ['Thorn Tooth', '', 10, 0, 'ThornTooth.png', 'Fergolyte'],
+    ['Blister Stalk', '', 10, 1, 'BlisterStalk.png', 'Fergolyte'],
+    ['Muck Bonnet', '', 10, 1, 'MuckBonnet.png', 'Fergolyte'],
+    ['Thunder-Button', '', 10, 1, 'Thunder-Button.png', 'Fergolyte'],
+    ['Winter Spear', '', 10, 1, 'WinterSpear.png', 'Fergolyte'],
+    ['Borica', '', 10, 2, 'Borica.png', 'Fergolyte'],
+    ['Ferrofungus', '', 10, 2, 'Ferrofungus.png', 'Fergolyte'],
+    ['Gamma Berry', '', 10, 2, 'GammaBerry.png', 'Fergolyte'],
+    ['Nonono', '', 10, 2, 'Nonono.png', 'Fergolyte'],
+    ['Spring Popper', '', 10, 2, 'SpringPopper.png', 'Fergolyte'],
+    ['Reeking Puffball', '', 10, 2, 'ReekingPuffball.png', 'Fergolyte'],
+    ["Violet's Bane", '', 10, 2, "Violet'sBane.png", 'Fergolyte'],
+    ['Vomval Trumpet', '', 10, 2, 'VomvalTrumpet.png', 'Fergolyte'],
+    ['Vapor Specter X 10 Blueprint', '', 50, 2, 'VaporSpecter.png', 'Fergolyte'],
+    ['Onemind', '', 25, 2, 'Onemind.png', 'Fergolyte'],
+    ["Roots N' Fruits", '', 25, 2, "Rootsn'Fruits.png", 'Fergolyte'],
+    ['Shooms', '', 25, 2, 'Shooms.png', 'Fergolyte'],
+    ['Arbucep Blueprint', 'Arbucep', 220, 3, 'Arbucep.png', 'Fergolyte'],
+    ['Arbucep Barrel Blueprint', 'Arbucep', 150, 3, 'Barrel.png', 'Fergolyte'],
+    ['Arbucep Receiver Blueprint', 'Arbucep', 150, 3, 'Receiver.png', 'Fergolyte'],
+    ['Arbucep Stock Blueprint', 'Arbucep', 150, 3, 'Stock.png', 'Fergolyte'],
+    ['Archgun Arcane Adapter', '', 80, 3, 'ArchgunArcaneAdapter.png', 'Fergolyte'],
+    ['Kuva', '', 75, 3, 'Kuva.png', 'Fergolyte'],
+    ['Ayatan Chattraka Sculpture', '', 75, 3, 'AyatanChattrakaSculpture.png', 'Fergolyte'],
+    ['Conjunction Voltage', '', 10, 3, 'ConjunctionVoltage.png', 'Fergolyte'],
+    ['Primary Blight', '', 10, 3, 'PrimaryBlight.png', 'Fergolyte'],
+    ['Primary Frostbite', '', 10, 3, 'PrimaryFrostbite.png', 'Fergolyte'],
+    ['Secondary Encumber', '', 10, 3, 'SecondaryEncumber.png', 'Fergolyte'],
+    ['Secondary Fortifier', '', 10, 3, 'SecondaryFortifier.png', 'Fergolyte'],
+    ['Nokko Blueprint', 'Nokko', 240, 4, 'Nokko_Thumb.png', 'Fergolyte'],
+    ['Nokko Chassis Blueprint', 'Nokko', 160, 4, 'Chassis.png', 'Fergolyte'],
+    ['Nokko Neuroptics Blueprint', 'Nokko', 160, 4, 'Neuroptics.png', 'Fergolyte'],
+    ['Nokko Systems Blueprint', 'Nokko', 160, 4, 'Systems.png', 'Fergolyte'],
+    ['Rizoma Ephemera', '', 150, 5, 'RizomaEphemera.png', 'Fergolyte']
   ]
 }
