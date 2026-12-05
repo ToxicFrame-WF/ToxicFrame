@@ -14,6 +14,8 @@ import PlatIcon from './PlatIcon'
 import type { Trade, TradeStack } from '../tradeStats'
 import Pic from './Pic'
 import Icon from './Icon'
+import ScreenRefresh from './ScreenRefresh'
+import { useTradesVersion } from '../hooks/useTradesVersion'
 import { localDay } from '../localDay'
 
 // Overview > Stats. The layout follows Alecaframe's "Your stats". Balances and relics opened come
@@ -165,10 +167,11 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
 
   // saved daily rows; re-read whenever the inventory refreshes (that is when a row is written)
   const inv = useInventory()
+  const [tv, refreshTrades] = useTradesVersion()
   const [history, setHistory] = useState<Record<string, DayStat>>({})
   useEffect(() => {
     window.api.getStatsHistory().then((h) => setHistory(h.days))
-  }, [inv.data?.fetchedAt])
+  }, [inv.data?.fetchedAt, tv])
 
   // days inside the chosen range (local dates as "YYYY-MM-DD", which sort as text)
   // only the date matters here, so ranges recompute once a day, not on every clock tick
@@ -214,7 +217,7 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
   const [tradeSort, setTradeSort] = useState<'date' | 'platinum'>('date')
   useEffect(() => {
     window.api.getTrades().then(setTrades)
-  }, [])
+  }, [tv])
   const lookup = useMemo(() => buildLookup(meta), [meta])
   const iconByName = useMemo(
     () =>
@@ -307,6 +310,7 @@ export default function StatsPage({ hideTrades }: { hideTrades: boolean }): Reac
 
   return (
     <div className="flex h-full flex-col p-4 text-slate-100">
+      <ScreenRefresh onClick={refreshTrades} title="Reload trades" />
       <div
         className={`grid min-h-0 flex-1 grid-cols-1 gap-4 ${hideTrades ? '' : 'min-[1100px]:grid-cols-[minmax(0,1fr)_21rem] min-[1100px]:grid-rows-[minmax(0,1fr)]'}`}
       >

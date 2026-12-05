@@ -8,6 +8,7 @@ import * as cache from '../apiCache'
 import { buildSets } from '../hooks/buildSets'
 import { useMastery } from '../hooks/useMastery'
 import Icon from './Icon'
+import { useTradesVersion } from '../hooks/useTradesVersion'
 import { confirmBox } from './confirmBox'
 import { priceKey, requestPrices, usePriceStore } from '../hooks/priceStore'
 import { usePersisted } from '../hooks/usePersisted'
@@ -177,6 +178,7 @@ export default function MyOrders({
     if (ok) setEditId(null)
   }
 
+  const [tv] = useTradesVersion()
   const [reloadKey, setReloadKey] = useState(0)
   const load = (): void => {
     setLoading(true)
@@ -209,7 +211,7 @@ export default function MyOrders({
     return () => {
       alive = false
     }
-  }, [reloadKey])
+  }, [reloadKey, tv])
 
   const byId = useMemo(() => {
     const m = new Map<string, { slug: string; name: string; tags: string[]; icon?: string }>()
@@ -676,7 +678,7 @@ export default function MyOrders({
             title="Reload your orders"
             className="h-9 rounded-lg px-3 border border-slate-600 bg-slate-900/60 text-sm hover:bg-slate-800 disabled:opacity-50"
           >
-            ⟳
+            <Icon name="refresh" />
           </button>
           <button
             onClick={() => setBulkMode('lower')}

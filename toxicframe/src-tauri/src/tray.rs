@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Listener, Manager, State, WindowEvent};
 
 const ID: &str = "tray";
 
@@ -27,7 +27,7 @@ fn add_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => show_main(app),
-            "quit" => app.exit(0),
+            "quit" => quit_app(app),
             _ => {}
         })
         .on_tray_icon_event(|t, e| {
@@ -60,6 +60,27 @@ pub fn set_close_to_tray(app: AppHandle, state: State<'_, CloseToTray>, on: bool
     Ok(())
 }
 
+/// Real quit: let the backend set the warframe.market status to invisible first (it answers
+/// `app:quit-done`), but never wait more than 2 s.
+fn quit_app(app: &AppHandle) {
+    static QUITTING: AtomicBool = AtomicBool::new(false);
+    if QUITTING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.listen_any("app:quit-done", move |_| {
+        let _ = tx.send(());
+    });
+    if app.emit_to("backend", "app:quit", ()).is_err() {
+        return app.exit(0);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+        app.exit(0);
+    });
+}
+
 /// Main window X: hide to the tray, or quit (destroying the main window also ends the app,
 /// which closes the hidden backend and the overlay with it).
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
@@ -77,7 +98,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
                 let _ = o.hide();
             }
         }
-        WindowEvent::Destroyed => app.exit(0),
+        WindowEvent::Destroyed => quit_app(app),
         _ => {}
     }
 }

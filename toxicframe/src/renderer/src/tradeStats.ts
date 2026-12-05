@@ -30,7 +30,11 @@ export interface Ranked {
   quantity: number
   platinum: number
   icon?: string
+  last?: number // time of the newest trade behind it
 }
+// newest trade first; rows without a time go last
+export const latestFirst = (a: { last?: number }, b: { last?: number }): number =>
+  (b.last ?? 0) - (a.last ?? 0)
 // an item you both bought and sold: profit on the units that went through both sides
 export interface Flip {
   name: string
@@ -204,6 +208,7 @@ export function tradeStats(
     if (t.user) {
       const p = partners.get(t.user) ?? { name: t.user, quantity: 0, platinum: 0 }
       p.quantity += 1
+      p.last = Math.max(p.last ?? 0, t.at)
       p.platinum += total
       partners.set(t.user, p)
     }
@@ -233,6 +238,7 @@ export function tradeStats(
         : { name, quantity: 0, platinum: 0 })
     r.quantity += t.quantity
     r.platinum += total
+    r.last = Math.max(r.last ?? 0, t.at)
     per[t.type].set(name, r)
   }
   const top = (m: Map<string, Ranked>): Ranked[] =>
@@ -317,4 +323,36 @@ export function tradeStats(
       sales
     }
   return out
+}
+
+export interface NetDay {
+  start: number // local midnight
+  net: number // running total up to the end of this day
+  vol: number // platinum traded this day
+  received: number
+  spent: number
+  trades: number
+}
+// One bucket per local calendar day from the day of `from` to the day of `to`, so a trade lands
+// on the day it happened (rolling 24h windows from "now" split days in two).
+export function netByDay(trades: Trade[], from: number, to: number): NetDay[] {
+  const d = new Date(from)
+  d.setHours(0, 0, 0, 0)
+  const days: NetDay[] = []
+  const last = new Date(to).setHours(0, 0, 0, 0)
+  for (; d.getTime() <= last; d.setDate(d.getDate() + 1))
+    days.push({ start: d.getTime(), net: 0, vol: 0, received: 0, spent: 0, trades: 0 })
+  for (const t of trades) {
+    if (t.type === 'trade') continue
+    let i = days.length - 1
+    while (i > 0 && days[i].start > t.at) i--
+    const total = t.platinum * t.quantity
+    days[i].vol += total
+    days[i].trades++
+    if (t.type === 'sell') days[i].received += total
+    else days[i].spent += total
+  }
+  let run = 0
+  for (const x of days) x.net = run += x.received - x.spent
+  return days
 }

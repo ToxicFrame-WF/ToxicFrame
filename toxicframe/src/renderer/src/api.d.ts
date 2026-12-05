@@ -597,6 +597,7 @@ declare global {
       getMarketHistory: () => Promise<Record<string, Record<string, number>>>
       getLiveDeals: () => Promise<LiveMarket>
       watchMarket: (open: boolean) => Promise<void>
+      refreshMarketRow: (slug: string) => Promise<void>
       onLiveDeals: (cb: (d: LiveMarket) => void) => () => void
       onNavigate: (cb: (page: string) => void) => () => void
       getOverlayState: () => Promise<OverlayState>
@@ -613,6 +614,8 @@ declare global {
       onArbiShow: (cb: () => void) => () => void
       onArbiState: (cb: (s: ArbiState) => void) => () => void
       onArbiRuns: (cb: () => void) => () => void
+      onTradesChanged: (cb: () => void) => () => void
+      onTradeTracked: (cb: (n: { title: string; body: string }) => void) => () => void
       onOverlayState: (cb: (s: OverlayState) => void) => () => void
       startMarketScan: () => Promise<void>
       onMarketProgress: (cb: (p: MarketProgress) => void) => () => void
@@ -668,6 +671,7 @@ declare global {
       getWfmPublicStatus: () => Promise<WfmPresence | 'offline' | null>
       setWfmPresence: (s: WfmPresence) => Promise<void>
       setWfmPresenceAuto: (on: boolean, base: WfmPresence) => Promise<void>
+      listenWfmPresence: () => Promise<void>
       onWfmPresence: (cb: (s: WfmPresence | null) => void) => () => void
       onInventory: (cb: (status: InventoryStatus) => void) => () => void
     }

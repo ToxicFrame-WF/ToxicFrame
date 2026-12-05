@@ -59,6 +59,7 @@ const CHANNELS: Record<string, string> = {
   getMarketHistory: 'market:history',
   getLiveDeals: 'market:live',
   watchMarket: 'market:watch',
+  refreshMarketRow: 'market:refreshRow',
   startMarketScan: 'market:scan',
   getWfmStatus: 'wfm:status',
   wfmLogin: 'wfm:login',
@@ -75,6 +76,7 @@ const CHANNELS: Record<string, string> = {
   getWfmPublicStatus: 'wfm:presence:public',
   setWfmPresence: 'wfm:presence:set',
   setWfmPresenceAuto: 'wfm:presence:auto',
+  listenWfmPresence: 'wfm:presence:listen',
   getRivenGrades: 'rivens:grades',
   getRivenData: 'rivens:data',
   getRivenCatalog: 'rivens:catalog',
@@ -101,6 +103,8 @@ const EVENTS: Record<string, string> = {
   onArbiShow: 'arbi:show',
   onArbiState: 'arbi:state',
   onArbiRuns: 'arbi:runs',
+  onTradesChanged: 'trades:changed',
+  onTradeTracked: 'trade:tracked',
   onInventory: 'inventory:updated',
   onFinderPrefill: 'finder:prefill',
   onNavigate: 'nav:page',
@@ -169,11 +173,11 @@ ported.onMaximize = (cb: (m: boolean) => void) => {
   const un = getCurrentWindow().onResized(() => void getCurrentWindow().isMaximized().then(cb))
   return () => void un.then((f) => f())
 }
-// Windows' short-time setting is not readable here; the browser's locale default is the same one
-ported.getHour12 = () =>
-  Promise.resolve(
-    new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ?? null
-  )
+// Windows' own clock setting (registry); the WebView's locale is the fallback
+ported.getHour12 = async () =>
+  (await invoke<boolean | null>('system_hour12').catch(() => null)) ??
+  new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ??
+  null
 ported.getAppVersion = () => getVersion()
 ported.checkForUpdates = async (): Promise<UpdateResult> => {
   try {

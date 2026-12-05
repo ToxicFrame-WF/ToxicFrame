@@ -199,3 +199,23 @@ test('two blueprints for one item: the one built from crafted parts wins', () =>
     ['Blueprint', 'Barrel']
   )
 })
+
+test('a tagged archwing weapon names its parts without the item name', () => {
+  const c = buildCatalog(
+    {
+      ExportWeapons: { '/Lotus/Kaszas': { name: '/L/K', slot: 5, productCategory: 'SpaceMelee' } },
+      ExportResources: { '/Lotus/Types/Recipes/Blade': { name: '/L/Bl' } },
+      ExportRecipes: {
+        '/Lotus/BP': {
+          resultType: '/Lotus/Kaszas',
+          ingredients: [{ ItemType: '/Lotus/Types/Recipes/Blade' }]
+        }
+      }
+    },
+    { '/L/K': '<ARCHWING> Kaszas', '/L/Bl': 'Kaszas Blade' }
+  ).items
+  assert.deepEqual(
+    c['/Lotus/Kaszas'].components?.map((x) => x.name),
+    ['Blueprint', 'Blade']
+  )
+})

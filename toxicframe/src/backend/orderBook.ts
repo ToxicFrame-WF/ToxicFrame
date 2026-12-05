@@ -126,8 +126,12 @@ export async function getCachedPrices(): Promise<PriceResult[]> {
   return book.all().flatMap(pricesOf)
 }
 
-export const getBookEntry = (slug: string, maxAge?: number, rank = 0): Promise<BookEntry> =>
-  book.get(slug, rank, { maxAge })
+export const getBookEntry = (
+  slug: string,
+  maxAge?: number,
+  rank = 0,
+  urgent = false
+): Promise<BookEntry> => book.get(slug, rank, { maxAge, urgent })
 
 export const peekBook = (slug: string, rank = 0): BookEntry | undefined => book.peek(slug, rank)
 

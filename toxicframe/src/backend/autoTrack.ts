@@ -1,5 +1,6 @@
 import { getPrefs } from './appPrefs'
 import { notify } from './notify'
+import { platform } from './platform/platform.ts'
 import { getItemMeta } from './itemMeta'
 import { getItemLookup } from './itemLookup'
 import { getMarketStats } from './marketScan'
@@ -7,12 +8,16 @@ import { slugForName } from '../renderer/src/itemLookup'
 import { setPartCounts } from './gameData'
 import { closeOrder, getMyOrders, knownOrders } from './marketOrders'
 import { saveTrade } from './tradeLog'
-import { planTrade, type LoggedTrade } from './tradeParse'
+import { orderNote, planTrade, type LoggedTrade } from './tradeParse'
 import type { TradeStack } from './afImport'
 
 // Auto-track: when EE.log shows a finished trade, close the warframe.market orders it completes and
 // write every traded item to the trade log (also extra copies and items without an order).
 // Off with Settings > Auto-track trades.
+
+// "Khora Prime Blueprint, 4× Arcane Hot Shot": a count only when there is more than one
+const itemList = (list: { name: string; count: number }[]): string =>
+  list.map((i) => (i.count > 1 ? `${i.count}× ${i.name}` : i.name)).join(', ')
 
 // Items for items with no net platinum (or a trade that could not be matched): logged as a swap
 // with both sides, no order touched. `warn` replaces the success title.
@@ -45,11 +50,16 @@ async function logSwap(trade: LoggedTrade, warn?: string): Promise<void> {
     })
     return
   }
-  notify({
-    kind: 'trade',
+  tracked({
     title: warn ?? 'Trade tracked',
-    body: `Traded with ${trade.user}: ${gave.map((i) => `${i.count}× ${i.name}`).join(', ')} ⇄ ${got.map((i) => `${i.count}× ${i.name}`).join(', ')}`
+    body: `Traded with ${trade.user}\nGave: ${itemList(gave) || 'nothing'}\nGot: ${itemList(got) || 'nothing'}`
   })
+}
+
+// system notification plus an in-app toast
+function tracked(n: { title: string; body: string }): void {
+  notify({ kind: 'trade', ...n })
+  platform().emit('trade:tracked', n)
 }
 
 export async function autoTrackTrade(trade: LoggedTrade): Promise<void> {
@@ -97,8 +107,10 @@ async function track(trade: LoggedTrade): Promise<void> {
   if (!plan) return logSwap(trade)
 
   const closed: string[] = []
+  const closedIds = new Set<string>()
   for (const c of plan.closes) {
     const res = await closeOrder(c.order.id, c.quantity, { log: false })
+    if (res.ok) closedIds.add(c.order.id)
     if (res.ok) closed.push(`${c.quantity}× ${names.get(c.order.itemId) ?? 'item'}`)
     else console.error('Auto-track could not close the order:', res.error)
   }
@@ -113,7 +125,9 @@ async function track(trade: LoggedTrade): Promise<void> {
       platinum: line.platinum,
       quantity: line.quantity,
       name: line.name,
-      user: trade.user
+      user: trade.user,
+      // so a later manual Sold for an order that did not close links here (tradeLog.claimTrackedTrade)
+      closedUnits: line.order && closedIds.has(line.order.id) ? line.quantity : 0
     })
     allSaved = allSaved && ok
   }
@@ -127,11 +141,12 @@ async function track(trade: LoggedTrade): Promise<void> {
   }
 
   const verb = plan.type === 'sell' ? 'Sold to' : 'Bought from'
-  notify({
-    kind: 'trade',
+  const plat = Math.round(plan.lines.reduce((n, l) => n + l.platinum * l.quantity, 0))
+  tracked({
     title: 'Trade tracked',
     body:
-      `${verb} ${trade.user}: ${plan.lines.map((l) => `${l.quantity}× ${l.name}`).join(', ')}` +
-      (closed.length ? `\nOrders closed: ${closed.join(', ')}` : '\nNo matching order to close.')
+      `${verb} ${trade.user} for ${plat} platinum\n` +
+      itemList(plan.lines.map((l) => ({ name: l.name, count: l.quantity }))) +
+      orderNote(plan, closed)
   })
 }

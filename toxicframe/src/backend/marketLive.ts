@@ -3,6 +3,7 @@ import { notify } from './notify'
 import { getMarketStats } from './marketScan'
 import { getItemOrders, getMyOrders } from './marketOrders'
 import { getBookEntry, onBookChange, bestOf, peekBook } from './orderBook'
+import { publishDelay } from './orderBookLogic'
 import { undercutsToTell } from './undercutLogic'
 import { getItemMeta } from './itemMeta'
 import { getPrefs } from './appPrefs'
@@ -10,7 +11,7 @@ import { liveFlip, liveSet, type Best } from '../renderer/src/marketTools'
 
 // Market activity's prices from players online right now: every item of a set that sells at least
 // once a day, and every flip candidate (3+ sales a day), checked over and over, oldest first, each
-// at most every RECHECK_MS. About 2,000 items at wfmFetch's pace: a full pass takes ~13 minutes.
+// at most every RECHECK_MS. About 2,000 items at wfmFetch's pace: a full pass takes ~35 minutes.
 // Runs only while Market activity is open or deal alerts are on (Settings: dealAlert, 0 = off);
 // a deal worth at least that amount raises a notification.
 const RECHECK_MS = 5 * 60_000
@@ -93,15 +94,22 @@ export async function startLiveLoop(): Promise<void> {
 
 // Any item whose cached orders change (a pass, the Buy / Sell panel) refreshes the table, throttled.
 let publishTimer: ReturnType<typeof setTimeout> | null = null
+let lastPublish = 0
 onBookChange(() => {
   if (publishTimer) return
-  publishTimer = setTimeout(() => {
-    publishTimer = null
-    void publish()
-  }, PUBLISH_MS)
+  publishTimer = setTimeout(
+    () => {
+      publishTimer = null
+      void publish()
+    },
+    publishDelay(lastPublish, Date.now(), PUBLISH_MS)
+  )
 })
 
+export const publishNow = (): Promise<void> => publish() // a manual refresh skips the throttle
+
 async function publish(): Promise<void> {
+  lastPublish = Date.now()
   try {
     const { items, sets } = getMarketStats()
     const prices = livePrices()
@@ -183,7 +191,7 @@ export async function undercutRound(): Promise<void> {
       if (!fetched.get(slug)) continue // failed fetch: keep its told entry, check again next round
       checked.push(o)
       const prices = (fetched.get(slug)?.sell ?? [])
-        .filter((x) => x.id !== o.id && x.status !== 'offline' && x.status !== 'invisible')
+        .filter((x) => x.id !== o.id && x.status === 'ingame')
         .filter((x) => o.rank == null || x.rank === o.rank) // never compare across ranks
         .map((x) => x.platinum)
       lowest.set(o.id, prices.length ? Math.min(...prices) : undefined)

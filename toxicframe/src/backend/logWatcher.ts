@@ -3,7 +3,7 @@
 // only newly-appended bytes, never the whole file, and debounce so one load triggers one refresh.
 
 import { platform } from './platform/platform'
-import { chatPlayerFromLine } from './chatParse'
+import { NEW_CHAT_SCAN, scanChats, type ChatScan } from './chatParse'
 import { arbiAbandon, arbiLine, arbiReplay, arbiReset } from './arbiTracker'
 import { gameEventFromLine, type GameEvent } from './gameEvents'
 import { isWarframeRunning } from './gameProcess'
@@ -28,6 +28,7 @@ const MAX_CHUNK = 16 * 1024 * 1024
 let position = 0
 let fileId = '' // inode + creation time of the log we are reading
 let tradeScan: ScanState = NEW_SCAN
+let chatScan: ChatScan = NEW_CHAT_SCAN
 let onTrade: (t: LoggedTrade) => void = () => {}
 export const setTradeHandler = (fn: (t: LoggedTrade) => void): void => {
   onTrade = fn
@@ -95,6 +96,7 @@ async function readNew(onInfo: () => void): Promise<boolean> {
     position = 0
     partial = new Uint8Array(0)
     tradeScan = NEW_SCAN
+    chatScan = NEW_CHAT_SCAN
     arbiReset()
     return false // the new file is read from its start on the next poll
   }
@@ -110,9 +112,10 @@ async function readNew(onInfo: () => void): Promise<boolean> {
   const scan = scanTrades(text, tradeScan)
   tradeScan = scan.state
   for (const t of scan.done) onTrade(t)
+  const chats = scanChats(text, chatScan)
+  chatScan = chats.state
+  for (const player of chats.incoming) void noteChat(player)
   for (const line of text.split('\n')) {
-    const player = chatPlayerFromLine(line)
-    if (player) void noteChat(player)
     const ev = gameEventFromLine(line)
     if (ev) onGameEvent(ev)
     arbiLine(line)

@@ -113,8 +113,7 @@ const InvCard = memo(function InvCard({
       >
         {/* the body names the item; the tab says what kind of thing it is */}
         {r.setParts
-          ? // green means complete; the tick means the item is already mastered
-            `${isComplete(r) ? 'Complete set' : 'Set'}${r.mastered ? ' ✓' : ''}`
+          ? `${isComplete(r) ? 'Complete set' : 'Set'}${r.mastered ? ' · Mastered' : ''}`
           : r.kind === 'part'
             ? r.isPrime
               ? 'Prime part'
@@ -201,10 +200,20 @@ const InvCard = memo(function InvCard({
             style={{ gridTemplateColumns: `repeat(${r.setParts.length}, minmax(0, 1fr))` }}
           >
             {r.setParts.map((p) => (
-              <div
+              <button
                 key={p.name}
-                title={`${p.name}: you have ${p.have}, the set needs ${p.need}`}
-                className="flex min-w-0 flex-col items-center border px-0.5 py-1"
+                disabled={!p.slug}
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('toxicframe:compare', { detail: { slug: p.slug } })
+                  )
+                }
+                title={
+                  p.slug
+                    ? 'Open in Buy / Sell'
+                    : `${p.name}: you have ${p.have}, the set needs ${p.need}`
+                }
+                className="nc-quiet flex min-w-0 flex-col items-center border px-0.5 py-1"
                 style={
                   p.have >= p.need
                     ? { borderColor: '#3fa9b088', background: '#3fa9b014' }
@@ -223,7 +232,7 @@ const InvCard = memo(function InvCard({
                 <span className="text-[9px] leading-tight text-slate-500">
                   {p.need > 1 ? `need ${p.need}` : ' '}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         )}

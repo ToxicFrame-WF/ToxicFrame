@@ -2,6 +2,7 @@ import { platform, readJson } from './platform/platform.ts'
 import { mergeDays, mergeTrades, parseAlecaFrame, removeImported } from './afImport.ts'
 import { getStatsHistory, loadStatsHistory, updateStatsHistory } from './statsHistory.ts'
 import { localDay } from './statsMath.ts'
+import { findTrackedLine } from './tradeParse.ts'
 
 // Trades made through the app (the Sold button on My Orders), kept on disk for "Your trading".
 // warframe.market has no trade history to download, so this log is the only record.
@@ -55,6 +56,7 @@ function updateTrades<R>(fn: (all: Trade[]) => { trades: Trade[]; result: R }): 
     const out = fn(trades)
     await platform().writeTextAtomic(file(), JSON.stringify(out.trades))
     trades = out.trades
+    platform().emit('trades:changed')
     return out.result
   })
   queue = job.catch(() => {})
@@ -73,6 +75,23 @@ export async function saveTrade(t: Trade): Promise<boolean> {
     }
   }
   return false
+}
+
+// A manual close of an order whose trade auto-track already logged: count the units on that
+// logged line instead of adding a second entry. False when there is no such line (log it then).
+export async function claimTrackedTrade(
+  type: 'sell' | 'buy',
+  itemId: string,
+  quantity: number
+): Promise<boolean> {
+  return updateTrades((all) => {
+    const i = findTrackedLine(all, type, itemId, Date.now())
+    if (i < 0) return { trades: all, result: false }
+    const t = all[i]
+    const next = [...all]
+    next[i] = { ...t, closedUnits: Math.min(t.quantity, (t.closedUnits ?? 0) + quantity) }
+    return { trades: next, result: true }
+  })
 }
 
 // Last good copy of your orders, shown at once while the fresh list loads.

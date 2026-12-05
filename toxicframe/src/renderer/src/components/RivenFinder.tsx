@@ -1,4 +1,5 @@
 import Dropdown from './Dropdown'
+import SortControl from './SortControl'
 import { useEffect, useMemo, useState } from 'react'
 import { oddsText, planOdds, slugTag } from '../rivenPlan'
 import RivenListingDetails from './RivenListingDetails'
@@ -314,6 +315,7 @@ export default function RivenFinder(): React.JSX.Element {
     return () => window.removeEventListener('toxicframe:finder-prefill', on)
   }, [])
   const [sort, setSort] = usePersisted<'match' | 'price' | 'deal'>('RivenFinder.sort', 'match')
+  const [sortReverse, setSortReverse] = usePersisted('RivenFinder.sortReverse', false)
   const [tab, setTab] = useState<'listings' | 'trends'>('listings')
   const [period, setPeriod] = useState<number | null>(90)
   const [snaps, setSnaps] = useState<{ slug: string; list: RivenSnap[] }>({ slug: '', list: [] })
@@ -421,7 +423,7 @@ export default function RivenFinder(): React.JSX.Element {
   }, [list, rule, attrs, melee])
 
   const rows = useMemo(() => {
-    return list
+    const out = list
       .map((l) => ({
         l,
         m: matchListing(l, filter),
@@ -437,7 +439,8 @@ export default function RivenFinder(): React.JSX.Element {
             ? b.m.pct - a.m.pct || a.l.price - b.l.price
             : a.l.price - b.l.price
       )
-  }, [list, fair, filter, sort])
+    return sortReverse ? out.reverse() : out
+  }, [list, fair, filter, sort, sortReverse])
 
   const odds = useMemo(() => {
     if (!weapon || !filter.pos.length) return ''
@@ -766,8 +769,9 @@ export default function RivenFinder(): React.JSX.Element {
                 {saved ? 'Plan saved' : 'Save as plan'}
               </button>
               {/* same sort control as the Relic planner */}
-              <Dropdown
-                ariaLabel="Sort by"
+              <SortControl
+                reverse={sortReverse}
+                onReverse={setSortReverse}
                 value={sort}
                 onChange={(v) => setSort(v as 'match' | 'price' | 'deal')}
                 options={[

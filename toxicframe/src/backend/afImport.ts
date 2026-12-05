@@ -21,6 +21,7 @@ export interface Trade {
   got?: TradeStack[]
   platGave?: number
   platGot?: number
+  closedUnits?: number // auto-tracked sale/purchase: units already matched to a closed order
 }
 
 interface AfItem {

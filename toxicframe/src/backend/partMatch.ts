@@ -40,17 +40,25 @@ export function matchPart(
   return best && best.score >= threshold ? best : null
 }
 
-// "LITH ERA" from the relic picker's top-left label; Omnia fissures take any era (null)
+// "LITH ERA" from the relic picker's top-left label, "ALL" on the all-eras tab (the relic
+// filter's 'All' tier); null when nothing reads
 const ERAS = ['Lith', 'Meso', 'Neo', 'Axi', 'Requiem']
 export function eraFromText(text: string): string | null {
   const m = /\b(lith|meso|neo|axi|requiem)\s*era\b/i.exec(text)
-  return m ? ERAS.find((e) => e.toLowerCase() === m[1].toLowerCase())! : null
+  if (m) return ERAS.find((e) => e.toLowerCase() === m[1].toLowerCase())!
+  return /^\s*ALL\b/im.test(text) ? 'All' : null
 }
 
 // the relic screens' titles; OCR often drops or doubles the spacing of the wide title letters
 export function screenFromTitle(text: string): 'picker' | 'rewards' | null {
-  const t = text.toUpperCase().replace(/[^A-Z]/g, '')
-  if (t.includes('VOIDRELICS') || t.includes('RELICSREFINEMENT')) return 'picker'
+  // OCR sometimes adds accents ("RÉFINEMENT"): fold them away before dropping non-letters
+  const t = text
+    .normalize('NFD')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+  // misreads seen: "RELICS/RÉFINEMENT", "Wv RELICS/ RTFINEMENT", "Wv RELICS/ Rui NEMENT", "Wv RELICS/ RI";
+  // "RELICS" is the part that always reads
+  if (t.includes('RELICS')) return 'picker'
   // the dim "VOID FISSURE/" part often does not read; other "…/REWARDS" screens only cost a read
   // that finds no reward names (the panel then stays hidden)
   if (t.includes('REWARDS') || t.includes('VOIDFISSURE')) return 'rewards'

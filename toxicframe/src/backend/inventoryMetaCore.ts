@@ -173,7 +173,8 @@ export function buildInventoryMeta(s: Sources): InventoryMeta {
       if (meta[c.uniqueName]) continue
       // market names are "<item> <part>", plus "blueprint" for Warframe and Archwing parts
       // (lavos_prime_chassis_blueprint) but not weapon/sentinel parts
-      const marketName = `${parent.name} ${c.name}${
+      const parentName = parent.name.replace(/^<[^>]*>\s*/, '') // drop the "<ARCHWING> " tag
+      const marketName = `${parentName} ${c.name}${
         /^(Warframes|Archwing)$/.test(parent.category) && c.name !== 'Blueprint' ? ' Blueprint' : ''
       }`
       // the export marks Wraith/Vandal parts (Epitaph Barrel...) as not tradable, warframe.market lists them
@@ -184,7 +185,7 @@ export function buildInventoryMeta(s: Sources): InventoryMeta {
       if (!/\/Recipes\/|Blueprint$/.test(c.uniqueName)) continue
       meta[c.uniqueName] = {
         kind: 'part',
-        name: `${parent.name} ${c.name}`.trim(),
+        name: `${parentName} ${c.name}`.trim(),
         image: s.image(c.uniqueName),
         slug: c.tradable || listed ? slugOf(s, c.uniqueName, marketName) : undefined,
         tradable: !!c.tradable || listed,

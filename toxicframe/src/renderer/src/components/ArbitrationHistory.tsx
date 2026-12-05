@@ -1,5 +1,5 @@
 import { SearchBox } from './SearchBox'
-import Dropdown from './Dropdown'
+import SortControl from './SortControl'
 import NcCard from './NcCard'
 import { FilterBar, FilterField, FiltersButton } from './FilterBar'
 import { useEffect, useState } from 'react'
@@ -29,6 +29,7 @@ export default function ArbitrationHistory(): React.JSX.Element {
   const [showFilters, setShowFilters] = useState(false)
   const [filter, setFilter] = useState<RunFilter>(NO_FILTER)
   const [sort, setSort] = useState<RunSort>('new')
+  const [sortReverse, setSortReverse] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const now = useNow(60_000) // for "last 7 days"
   const [runBoosts] = usePersisted<Record<string, Boosts>>('Arbi.runBoosts', {}) // set on the run page
@@ -43,6 +44,7 @@ export default function ArbitrationHistory(): React.JSX.Element {
 
   const filtersActive = Object.values(filter).some(Boolean)
   const shown = pickRuns(runs, query, filter, sort, now, vitusOf)
+  if (sortReverse) shown.reverse()
   const set = (k: keyof RunFilter) => (v: string) => setFilter((f) => ({ ...f, [k]: v }))
   const nodes = [...new Set(runs.map((r) => r.name))].sort()
   const modes = [...new Set(runs.map((r) => r.mode).filter(Boolean))].sort()
@@ -63,11 +65,12 @@ export default function ArbitrationHistory(): React.JSX.Element {
               count={Object.values(filter).filter(Boolean).length}
               onClick={() => setShowFilters((s) => !s)}
             />
-            <Dropdown
+            <SortControl
+              reverse={sortReverse}
+              onReverse={setSortReverse}
               value={sort}
               onChange={(v) => setSort(v as RunSort)}
               options={RUN_SORTS}
-              ariaLabel="Sort"
             />
           </div>
 

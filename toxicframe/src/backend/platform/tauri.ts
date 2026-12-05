@@ -180,10 +180,9 @@ const tauriNative: Pick<
       void ow()
         .then((w) => w?.hide())
         .catch(() => {}),
+    // in order with show/hide (overlayOps), so a show can't overtake it
     setClickable: (on) =>
-      void ow()
-        .then((w) => w?.setIgnoreCursorEvents(!on))
-        .catch(() => {}),
+      void overlayOps.then(() => invoke('overlay_clickable', { on })).catch(() => {}),
     place(display) {
       const b = display.bounds
       const key = `${b.x},${b.y},${b.width},${b.height}`

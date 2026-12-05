@@ -6,6 +6,7 @@ mod ocr;
 mod screen;
 mod procs;
 mod secrets;
+mod timefmt;
 mod tray;
 mod updates;
 mod wsbridge;
@@ -39,6 +40,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             datafs::data_dir,
+            timefmt::system_hour12,
             datafs::fs_read_text,
             datafs::fs_write_text,
             datafs::fs_exists,
@@ -56,6 +58,7 @@ pub fn run() {
             screen::overlay_open,
             screen::overlay_close,
             screen::overlay_show,
+            screen::overlay_clickable,
             screen::foreground_window,
             procs::proc_running,
             secrets::secret_get,

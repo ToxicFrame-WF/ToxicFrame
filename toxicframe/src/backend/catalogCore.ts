@@ -186,9 +186,9 @@ export function buildCatalog(exports: Record<string, any>, dict: Record<string, 
       const ownName = name(named[p]?.name)
       if (!ownName) continue
       // a crafted part is named after its item ("Mag Prime Chassis" -> "Chassis")
-      const partName = ownName.startsWith(itemName + ' ')
-        ? ownName.slice(itemName.length + 1)
-        : ownName
+      // ("<ARCHWING> Kaszas" has the part "Kaszas Blade": compare without the tag)
+      const base = itemName.replace(/^<[^>]*>\s*/, '') + ' '
+      const partName = ownName.startsWith(base) ? ownName.slice(base.length) : ownName
       // an ingredient that is a whole weapon (dual sets) is not a tradable part
       const whole = !!(
         ex('ExportWeapons')[p] ||

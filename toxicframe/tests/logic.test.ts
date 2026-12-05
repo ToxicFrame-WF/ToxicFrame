@@ -433,7 +433,7 @@ test('trade log totals', () => {
   assert.equal(s.spent, 40)
   assert.deepEqual(s.byCategory.Sets, { received: 215, spent: 0 })
   assert.equal(s.largestSale?.platinum, 140)
-  assert.deepEqual(s.topSales[0], { name: 'Khora Prime Set', quantity: 3, platinum: 215 })
+  assert.deepEqual(s.topSales[0], { name: 'Khora Prime Set', quantity: 3, platinum: 215, last: 2 })
   assert.equal(s.lastAt, 3)
 })
 test('trade flips: profit on the units both bought and sold', () => {
@@ -729,7 +729,7 @@ test('export uses the AlecaFrame layout and round-trips through the import', () 
   assert.equal(back.days['2026-11-01'].relicsOpened, 5)
 })
 
-import { scanTrades, planTrade, NEW_SCAN } from '../src/backend/tradeParse.ts'
+import { scanTrades, planTrade, orderNote, NEW_SCAN } from '../src/backend/tradeParse.ts'
 test('auto-track: finished trades from EE.log close the matching orders', () => {
   const log = [
     '123.4 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering',
@@ -850,6 +850,14 @@ test('auto-track: extra copies, items without an order, mixed trades and swaps',
     m.lines.map((l) => [l.name, l.platinum]),
     [['Arcane Energize', 5]]
   )
+  // order line: a purchase without a buy order says nothing; with one it reports; sales always do
+  const noOrder = planTrade(mixed, [], nameOf)!
+  assert.equal(orderNote(noOrder, []), '')
+  const buyOrders = [{ id: 'ba', type: 'buy', itemId: 'a', quantity: 1, platinum: 5 }]
+  const withBuy = planTrade(mixed, buyOrders, nameOf)!
+  assert.equal(orderNote(withBuy, []), '\nNo matching order to close.')
+  assert.equal(orderNote(withBuy, ['1× Arcane Energize']), '\nOrders closed: 1× Arcane Energize')
+  assert.equal(orderNote(planTrade(t, [], nameOf)!, []), '\nNo matching order to close.')
   // a swap without platinum is not a sale or purchase
   assert.equal(
     planTrade(
@@ -1437,15 +1445,17 @@ import {
   resale,
   untrolled
 } from '../src/renderer/src/marketTools.ts'
-test('live checks: online orders only, set and flip profit, gone when nobody sells', () => {
+test('live checks: in-game orders only, set and flip profit, gone when nobody sells', () => {
   const b = onlineBest({
     sell: [
       { platinum: 10, status: 'offline' },
       { platinum: 14, status: 'ingame' },
-      { platinum: 12, status: 'online' }
+      { platinum: 12, status: 'ingame' },
+      { platinum: 11, status: 'online' } // only on the website: can't trade now
     ],
     buy: [
-      { platinum: 9, status: 'online' },
+      { platinum: 9, status: 'ingame' },
+      { platinum: 10, status: 'online' },
       { platinum: 11, status: 'invisible' }
     ]
   })
@@ -1486,6 +1496,18 @@ test('live checks: online orders only, set and flip profit, gone when nobody sel
   assert.deepEqual(untrolled([40], 20, 'buy'), [40])
   // no week median: the orders vote alone
   assert.deepEqual(untrolled([3, 30, 31], 0, 'sell'), [30, 31])
+  // expensive items: a lone listing 20%+ below the next seller and the week median is bait,
+  // even when it clears the 60% floor (650 on a ~1000p item)
+  assert.deepEqual(untrolled([650, 980, 1000, 1010], 990, 'sell'), [980, 1000, 1010])
+  // a real undercut a few percent below the next seller stays
+  assert.deepEqual(untrolled([940, 980, 1000], 990, 'sell'), [940, 980, 1000])
+  // the market dropped: the next seller is cheap too, so the cheapest isn't alone
+  assert.deepEqual(untrolled([600, 640, 1000], 990, 'sell'), [600, 640, 1000])
+  // buyers: a lone buy order 25%+ above the next buyer and the median is a troll
+  assert.deepEqual(untrolled([1400, 1000, 980], 1000, 'buy'), [1000, 980])
+  assert.deepEqual(untrolled([1100, 1000], 1000, 'buy'), [1100, 1000])
+  // no week median: the gap rule doesn't apply on its own
+  assert.deepEqual(untrolled([650, 980, 1000], 0, 'sell'), [650, 980, 1000])
 })
 
 test('chat tabs: only private F-tabs give a player name', () => {
@@ -1679,6 +1701,7 @@ test('planRelics: owned refinement, filters, sorts, favorites', async () => {
 
 test('eraFromText reads the relic picker era label', () => {
   assert.equal(eraFromText('LITH ERA'), 'Lith')
+  assert.equal(eraFromText('ALL'), 'All') // the all-eras tab
   assert.equal(eraFromText('  requiem era '), 'Requiem')
   assert.equal(eraFromText('OMNIA ERA'), null)
   assert.equal(eraFromText('VOID RELICS'), null)
@@ -1687,6 +1710,9 @@ test('eraFromText reads the relic picker era label', () => {
 test('screenFromTitle tells the relic screens apart', () => {
   assert.equal(screenFromTitle('VOID RELICS/REFINEMENT'), 'picker')
   assert.equal(screenFromTitle('V O I D  R E L I C S'), 'picker')
+  assert.equal(screenFromTitle('RELICS/RÉFINEMENT'), 'picker') // a real misread
+  assert.equal(screenFromTitle('Wv RELICS/ RTFINEMENT'), 'picker') // another one
+  assert.equal(screenFromTitle('Wv RELICS/ RI'), 'picker')
   assert.equal(screenFromTitle('REWARDS'), 'rewards')
   assert.equal(screenFromTitle('ARSENAL'), null)
 })
@@ -2357,4 +2383,22 @@ test('riven card text: a lost label is found from the riven name', () => {
   assert.equal(f.stats[2].text, '+126.1% Slash')
   // no name match: left alone
   assert.equal(fillLostLabel({ ...p, name: 'Skiajati Xx-yy' }, affix).stats[2].tag, undefined)
+})
+
+import { netByDay } from '../src/renderer/src/tradeStats.ts'
+test('netByDay puts trades on their own local day', () => {
+  const at = (d: number, h: number): number => new Date(2026, 11, d, h).getTime()
+  const t = (a: number, type: 'sell' | 'buy', platinum: number) =>
+    ({ at: a, type, itemId: '', platinum, quantity: 1 }) as const
+  const days = netByDay(
+    [t(at(4, 13), 'sell', 69), t(at(4, 14), 'buy', 15), t(at(5, 12), 'sell', 73)],
+    new Date(2026, 10, 28, 13).getTime(),
+    at(5, 13)
+  )
+  const d4 = days.find((d) => d.start === at(4, 0))!
+  assert.equal(d4.received, 69)
+  assert.equal(d4.spent, 15)
+  assert.equal(d4.trades, 2)
+  assert.equal(days[days.length - 1].net, 127)
+  assert.equal(days[days.length - 1].trades, 1)
 })

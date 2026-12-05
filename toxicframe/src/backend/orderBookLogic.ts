@@ -33,8 +33,8 @@ export interface PriceResult {
 }
 
 export const bookKey = (slug: string, rank = 0): string => `${slug}#${rank}`
-const online = (o: { status: string }): boolean =>
-  o.status !== 'offline' && o.status !== 'invisible'
+// only players in game can trade now; website-only sellers made "lowest" and "Match X" wrong
+const online = (o: { status: string }): boolean => o.status === 'ingame'
 
 export function topOnline(orders: BookOrder[], side: 'sell' | 'buy'): BookOrder[] {
   return orders
@@ -107,7 +107,12 @@ export interface BookOptions {
 }
 
 export function createBook(opts: BookOptions): {
-  get: (slug: string, rank?: number, o?: { force?: boolean; maxAge?: number }) => Promise<BookEntry>
+  // urgent: someone is looking at it (Buy / Sell, refresh button): goes before the background pass
+  get: (
+    slug: string,
+    rank?: number,
+    o?: { force?: boolean; maxAge?: number; urgent?: boolean }
+  ) => Promise<BookEntry>
   peek: (slug: string, rank?: number) => BookEntry | undefined
   put: (e: BookEntry) => void
   all: () => BookEntry[]
@@ -116,7 +121,7 @@ export function createBook(opts: BookOptions): {
   const now = opts.now ?? Date.now
   const entries = new Map<string, BookEntry>()
   const inFlight = new Map<string, Promise<BookEntry>>()
-  const queue: { run: () => Promise<void>; age: number }[] = []
+  const queue: { key: string; run: () => Promise<void>; age: number }[] = []
   let pumping = false
 
   async function pump(): Promise<void> {
@@ -140,17 +145,27 @@ export function createBook(opts: BookOptions): {
     put,
     peek: (slug, rank = 0) => entries.get(bookKey(slug, rank)),
     all: () => [...entries.values()],
-    load: (list) => list.forEach((e) => entries.set(bookKey(e.slug, e.rank), e)),
+    // saved entries never overwrite ones fetched since startup
+    load: (list) =>
+      list.forEach((e) => {
+        const cur = entries.get(bookKey(e.slug, e.rank))
+        if (!cur || cur.fetchedAt < e.fetchedAt) entries.set(bookKey(e.slug, e.rank), e)
+      }),
     get(slug, rank = 0, o = {}) {
       const key = bookKey(slug, rank)
       const cached = entries.get(key)
       if (!o.force && cached && now() - cached.fetchedAt < (o.maxAge ?? MAX_AGE_MS))
         return Promise.resolve(cached)
       const existing = inFlight.get(key)
-      if (existing) return existing
+      if (existing) {
+        const waiting = o.urgent && queue.find((q) => q.key === key)
+        if (waiting) waiting.age = -1
+        return existing
+      }
       const promise = new Promise<BookEntry>((resolve, reject) => {
         queue.push({
-          age: o.force ? -1 : (cached?.fetchedAt ?? 0),
+          key,
+          age: o.force || o.urgent ? -1 : (cached?.fetchedAt ?? 0),
           run: async () => {
             try {
               const top = await opts.fetchTop(slug, rank)
@@ -180,3 +195,16 @@ export function createBook(opts: BookOptions): {
     }
   }
 }
+
+// The set and all its parts that `slug` belongs to (or is), without `slug` itself.
+export function setSiblings(slug: string, sets: Record<string, { slug: string }[]>): string[] {
+  const set =
+    slug in sets ? slug : Object.keys(sets).find((s) => sets[s].some((p) => p.slug === slug))
+  if (!set) return []
+  return [set, ...sets[set].map((p) => p.slug)].filter((s) => s !== slug)
+}
+
+// When to publish after a book change: soon if nothing went out for a while (a Buy / Sell search),
+// else wait until `every` ms after the last publish (a scan changes books all the time).
+export const publishDelay = (lastAt: number, now: number, every: number, soon = 1000): number =>
+  Math.max(soon, lastAt + every - now)

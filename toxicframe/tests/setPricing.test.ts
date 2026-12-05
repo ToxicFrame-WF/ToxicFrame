@@ -13,20 +13,23 @@ const off = (o: FullOrder): boolean => o.status === 'offline' || o.status === 'i
 const cheapest = (l: FullOrder[]): number =>
   Math.min(...l.filter((o) => o.type === 'sell').map((o) => o.platinum))
 
-test('set vs parts: prices come from online sellers only', () => {
+test('set vs parts: prices come from in-game sellers only', () => {
   const best: Record<string, Best> = {}
   for (const [slug, orders] of Object.entries(fx.orders))
     best[slug] = bestFromEntry(deriveFromFull(slug, orders, 0)[0], 50)
   assert.equal(best[fx.set].low, 46)
   const lows = fx.parts.map((p) => best[p.slug].low)
-  assert.deepEqual(lows, [6, 20, 6, 11])
+  assert.deepEqual(lows, [6, 20, 7, 11])
+  // the third part has a 6p seller who is only on the website: you can't trade with them now
+  const third = fx.orders[fx.parts[2].slug].filter((o) => o.type === 'sell')
+  assert.equal(Math.min(...third.filter((o) => o.status === 'online').map((o) => o.platinum)), 6)
   // the fixture holds offline sellers cheaper than every online one: counting them would be wrong
   assert.equal(cheapest(fx.orders[fx.set].filter(off)), 45)
   assert.ok(fx.parts.every((p) => cheapest(fx.orders[p.slug].filter(off)) < best[p.slug].low!))
   const partsSum = fx.parts.reduce((n, p) => n + best[p.slug].low! * p.qty, 0)
-  assert.equal(partsSum, 43)
-  // building (43) beats buying the set (46); selling the set at 1 under the cheapest online seller
+  assert.equal(partsSum, 44)
+  // building (44) beats buying the set (46); selling the set at 1 under the cheapest in-game seller
   const live = liveSet(fx.set, fx.parts, best, 50)
-  assert.deepEqual(live, { profit: 2, buy: 43, sell: 45 })
+  assert.deepEqual(live, { profit: 1, buy: 44, sell: 45 })
   assert.ok(partsSum < best[fx.set].low!)
 })

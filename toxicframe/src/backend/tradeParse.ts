@@ -1,13 +1,11 @@
 // Finished in-game trades, read from EE.log. Pure (no electron) so it can be tested.
 // The game logs the confirm dialog, then a result dialog:
-//   ...Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering
+//   ...Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering:
 //   Khora Prime Neuroptics Blueprint
 //   and will receive from SomePlayer the following:
-//   Platinum x 30
-//   , leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)
+//   Platinum x 30, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)
 //   ...Dialog::CreateOk(description=The trade was successful!, ...)
-// shortcut: wording taken from known EE.log trade lines, not yet seen in this user's log; check
-// against a real trade and adjust the patterns if a trade is not picked up.
+// Item lines start with \r; real trades are in tests/fixtures/trades/.
 
 export interface TradeItem {
   name: string
@@ -25,11 +23,23 @@ const END = /leftItem=/
 const SUCCESS = /The trade was successful/i
 const FAILED = /trade (failed|was cancell?ed)/i
 
+// The game puts private-use glyphs after names: U+E000 (platform icon) after players, one
+// U+E0A8 per rank pip after ranked arcanes. shortcut: the rank is dropped, keep it when orders
+// need matching by rank.
+const clean = (s: string): string => s.replace(/[\uE000-\uF8FF]/g, '').trim()
+
 function item(line: string): TradeItem | null {
-  const t = line.trim()
+  const t = clean(line)
   if (!t) return null
   const m = /^(.*?)\s+x\s*(\d+)$/.exec(t)
   return m ? { name: m[1].trim(), count: Number(m[2]) } : { name: t, count: 1 }
+}
+
+// the same item on several lines (4 ranked arcanes) is one item with their total count
+function add(list: TradeItem[], it: TradeItem): void {
+  const same = list.find((x) => x.name === it.name)
+  if (same) same.count += it.count
+  else list.push(it)
 }
 
 // State carried between reads: a dialog being read, and a confirmed trade waiting for its result.
@@ -49,24 +59,26 @@ export function scanTrades(
   for (const line of text.split(/\r?\n/)) {
     if (line.includes(START)) {
       reading = { trade: { user: '', gave: [], got: [] }, side: 'gave' }
-      const rest = line.slice(line.indexOf(START) + START.length)
+      // the real log has "You are offering:"; the colon is not an item
+      const rest = line.slice(line.indexOf(START) + START.length).replace(/^:/, '')
       const first = item(rest)
-      if (first) reading.trade.gave.push(first)
+      if (first) add(reading.trade.gave, first)
       continue
     }
     if (reading) {
       const rec = RECEIVE.exec(line.trim())
       if (rec) {
-        reading.trade.user = rec[1]
+        reading.trade.user = clean(rec[1])
         reading.side = 'got'
       } else if (END.test(line)) {
-        const head = item(line.slice(0, line.search(/,?\s*leftItem=/)))
-        if (head) reading.trade[reading.side].push(head)
+        // the last line ends in ", title= leftItem=..." (older logs: ", leftItem=...")
+        const head = item(line.slice(0, line.search(/,\s*title=|,?\s*leftItem=/)))
+        if (head) add(reading.trade[reading.side], head)
         pending = reading.trade
         reading = null
       } else {
         const it = item(line)
-        if (it) reading.trade[reading.side].push(it)
+        if (it) add(reading.trade[reading.side], it)
       }
       continue
     }
@@ -172,4 +184,46 @@ export function planTrade(
     order: r.order
   }))
   return { type, closes, lines }
+}
+
+// The order line of the "Trade tracked" message. A purchase with no buy order for any bought item
+// has nothing to report, so the line is left out; sales always get one.
+export function orderNote(plan: TradePlan, closed: string[]): string {
+  if (closed.length) return `\nOrders closed: ${closed.join(', ')}`
+  if (plan.type === 'buy' && !plan.lines.some((l) => l.order)) return ''
+  return '\nNo matching order to close.'
+}
+
+// A manual Sold/Bought on My orders for a trade auto-track already logged: the index of that
+// logged line (same side and item, from the last day, with units not yet matched to a closed
+// order), or -1 when the manual close is a new trade that must be logged.
+export const TRACKED_LINK_MS = 24 * 3600_000
+export function findTrackedLine(
+  trades: {
+    at: number
+    type: string
+    itemId: string
+    quantity: number
+    user?: string
+    gave?: unknown
+    closedUnits?: number
+  }[],
+  type: 'sell' | 'buy',
+  itemId: string,
+  now: number
+): number {
+  for (let i = trades.length - 1; i >= 0; i--) {
+    const t = trades[i]
+    if (now - t.at > TRACKED_LINK_MS) continue
+    // auto-tracked lines carry the player and no item lists (those are swaps or imports)
+    if (
+      t.type === type &&
+      t.itemId === itemId &&
+      t.user &&
+      !t.gave &&
+      (t.closedUnits ?? 0) < t.quantity
+    )
+      return i
+  }
+  return -1
 }

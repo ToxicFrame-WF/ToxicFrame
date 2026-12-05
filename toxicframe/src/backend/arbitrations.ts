@@ -23,6 +23,7 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000
 const SLOT_SECONDS = 3600
 const UA = 'ToxicFrame/0.1 (Warframe companion app)'
 
+// The ?t=<day> on each fetch dodges a stale CDN copy (browse.wf once served two versions of one URL).
 // Community tier list (credit: the Arbitration Goons, via browse.wf).
 const TIERS_URL = 'https://browse.wf/supplemental-data/arbyTiers.js'
 let tiers: Record<string, string> | null = null
@@ -75,7 +76,9 @@ async function loadTiersOnce(): Promise<Record<string, string>> {
     }
   }
   try {
-    const res = await platform().fetch(TIERS_URL, { headers: { 'User-Agent': UA } })
+    const res = await platform().fetch(`${TIERS_URL}?t=${Math.floor(Date.now() / 864e5)}`, {
+      headers: { 'User-Agent': UA }
+    })
     if (!res.ok) throw new Error(`tiers returned ${res.status}`)
     const text = await res.text()
     const parsed = parseTiers(text)
@@ -129,7 +132,7 @@ async function loadScheduleOnce(): Promise<[number, string][] | null> {
     }
   }
   try {
-    const res = await platform().fetch(SCHEDULE_URL, {
+    const res = await platform().fetch(`${SCHEDULE_URL}?t=${Math.floor(Date.now() / 864e5)}`, {
       headers: { 'User-Agent': 'ToxicFrame/0.1 (personal hobby tracker)' }
     })
     if (!res.ok) throw new Error(`schedule returned ${res.status}`)

@@ -35,6 +35,28 @@ npm run build        # Windows installer (builds the helper too)
 npm test             # logic tests
 ```
 
+## Privacy
+
+ToxicFrame has no account, no telemetry and no server of its own. Everything it knows about
+you stays on your PC, in `%APPDATA%\ToxicFrame`.
+
+What it connects to, and why:
+
+- **Digital Extremes:** your inventory, using the session of your running game. That session
+  is never saved and never sent anywhere else. Also the world state and drop tables.
+- **warframe.market:** prices, and your orders and contracts once you sign in. Your sign-in is
+  kept in Windows Credential Manager, not in a file.
+- **Discord:** only if you add a webhook in Settings; then only the alerts you turn on.
+- **Data sources** (browse.wf, the Warframe Wiki, the riven grade sheet) and **GitHub** for
+  updates: downloads only, nothing about you is sent.
+
+On your PC it reads the game's log file and, for the overlay, takes screenshots of the game
+window. They're read on your PC by Windows' own text recognition and never saved or uploaded.
+
+## AI use
+
+ToxicFrame is made by one person, with AI coding assistants as a tool. I decide what gets built, try the changes myself and fix what breaks. Bug reports go to me, not a bot.
+
 ## Credits
 
 - Game data and images: [browse.wf](https://browse.wf/about)

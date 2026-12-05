@@ -1,4 +1,5 @@
-import { getPrice, getCachedPrices } from '../orderBook'
+import { getPrice, getCachedPrices, getBookEntry } from '../orderBook'
+import { setSiblings } from '../orderBookLogic'
 import {
   getMyOrders,
   getSavedOrders,
@@ -27,7 +28,15 @@ import {
   prioritizeMarketItem,
   startMarketScan
 } from '../marketScan'
-import { getLiveDeals, watchMarket } from '../marketLive'
+import { getLiveDeals, watchMarket, publishNow } from '../marketLive'
+
+// Looking at an item in Buy / Sell also warms its set and parts, so a set row stays live.
+async function refreshSiblings(slug: string, maxAge = 60_000, withSelf = false): Promise<void> {
+  const all = setSiblings(slug, getMarketStats().sets)
+  // best effort: one failed item doesn't stop the others
+  for (const s of withSelf ? [slug, ...all] : all)
+    await getBookEntry(s, maxAge, 0, true).catch(() => null)
+}
 
 // Price and order IPC handlers shared by the Electron main process and the Tauri backend webview.
 export const marketHandlers: Record<string, (...args: never[]) => unknown> = {
@@ -53,7 +62,13 @@ export const marketHandlers: Record<string, (...args: never[]) => unknown> = {
   'market:deleteOrder': (id: string) => deleteOrder(String(id)),
   'market:orders': (slug: string) => {
     prioritizeMarketItem(String(slug)) // an item looked at in Buy / Sell gets fresh statistics first
+    void refreshSiblings(String(slug))
     return getItemOrders(slug)
+  },
+  // Market activity's refresh button: re-fetch one row (and its set / parts), then publish at once
+  'market:refreshRow': async (slug: string) => {
+    await refreshSiblings(String(slug), 10_000, true)
+    await publishNow()
   },
   'market:top': (slug: string) => getTopOrders(slug),
   'market:stats': async () => (await loadMarketStats(), getMarketStats()),

@@ -9,6 +9,7 @@ import { usePersisted } from '../hooks/usePersisted'
 import PlatIcon from './PlatIcon'
 import Pic from './Pic'
 import Icon from './Icon'
+import { useTradesVersion } from '../hooks/useTradesVersion'
 import { confirmBox } from './confirmBox'
 import WikiIcon from './WikiIcon'
 import { parseRivens, rivenName, rivenStats, formatStat, type Riven } from '../rivens'
@@ -74,6 +75,7 @@ export default function MyContracts({
     if (result) lastContracts = result
   }, [result])
   const [loading, setLoading] = useState(true)
+  const [tv] = useTradesVersion()
   const [reloadKey, setReloadKey] = useState(0)
   const [tab, setTab] = usePersisted<Tab>('MyContracts.tab', 'all')
   const [query, setQuery] = useState('')
@@ -219,7 +221,7 @@ export default function MyContracts({
     return () => {
       alive = false
     }
-  }, [reloadKey])
+  }, [reloadKey, tv])
 
   const contracts = useMemo(() => result?.contracts ?? [], [result])
   const haveInventory = Boolean(inv.data)

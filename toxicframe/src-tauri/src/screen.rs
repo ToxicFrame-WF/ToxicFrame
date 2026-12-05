@@ -171,6 +171,34 @@ pub fn overlay_show(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
+/// Makes the overlay clickable or click-through. Not Tauri's set_ignore_cursor_events: that
+/// re-applies Tauri's own visibility flag, which still says "hidden" because overlay_show
+/// bypasses it, so every Ctrl+Tab hid the panel.
+#[tauri::command]
+pub fn overlay_clickable(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    use tauri::Manager;
+    let w = app.get_webview_window("overlay").ok_or("no overlay window")?;
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        };
+        let h = HWND(w.hwnd().map_err(|e| e.to_string())?.0);
+        unsafe {
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            let through = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+            let next = if on { ex & !(WS_EX_TRANSPARENT.0 as isize) } else { ex | through };
+            SetWindowLongPtrW(h, GWL_EXSTYLE, next);
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        w.set_ignore_cursor_events(!on).map_err(|e| e.to_string())
+    }
+}
+
 #[derive(Serialize)]
 pub struct Foreground {
     pub process: String,

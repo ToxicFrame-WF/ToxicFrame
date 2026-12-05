@@ -1,7 +1,9 @@
 import { platform, readJson } from './platform/platform'
 import { derived, readExport } from './browseExports'
+import { isPlaceholderIcon } from './browseExportsCore'
 import { peekWikiData } from './wikiData'
 import { peekDeExport } from './deExport'
+import { withFallback } from './pictureUrl'
 import { dePicture } from './deExportParse'
 
 // Item pictures from browse.wf (credit: https://browse.wf). Every item in the game's export files
@@ -44,13 +46,16 @@ export function browseIcon(uniqueName?: string): string | undefined {
   if (!uniqueName) return undefined
   if (!icons) loadSaved()
   const icon = icons?.[plain(uniqueName)]
-  return icon ? BASE + icon : undefined
+  return icon && !isPlaceholderIcon(icon) ? BASE + icon : undefined
 }
 
-// Picture URL for an item by game path: browse.wf, else DE's own (browse.wf's files lag behind
-// the game, e.g. Steflos Prime parts), else the wiki's, else undefined.
+// Picture URL for an item by game path: browse.wf, with DE's own picture riding along as its
+// fallback (browse.wf's files lag behind the game, e.g. Prime sets; Pic tries it on a load error),
+// else DE's/the wiki's alone, else undefined.
 export function imageFor(uniqueName: string | undefined): string | undefined {
-  return browseIcon(uniqueName) ?? fallbackImage(uniqueName)
+  const fb = fallbackImage(uniqueName)
+  const url = browseIcon(uniqueName)
+  return url ? withFallback(url, fb) : fb
 }
 
 // The picture to try when browse.wf's file fails to load (its map lists Haalvu, but the file 404s).

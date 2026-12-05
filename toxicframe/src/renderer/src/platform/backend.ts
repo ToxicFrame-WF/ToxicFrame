@@ -1,5 +1,6 @@
 // Entry of the hidden `backend` window (backend.html): runs the backend TypeScript (log watcher, auto-track, prices, timers).
-import { emit } from '@tauri-apps/api/event'
+import { emit, listen } from '@tauri-apps/api/event'
+import { goInvisibleForQuit } from '../../../backend/wfmPresence.ts'
 import { createTauriPlatform } from '../../../backend/platform/tauri.ts'
 import {
   platform,
@@ -159,6 +160,12 @@ async function main(): Promise<void> {
     })
   }
 
+  // Rust asks before it exits (tray.rs quit_app); it exits anyway after 2 s
+  await listen('app:quit', () => {
+    void goInvisibleForQuit()
+      .catch(() => {})
+      .finally(() => void emit('app:quit-done'))
+  })
   await startRpcServer()
   await emit('backend:ready')
 }

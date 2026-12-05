@@ -28,6 +28,7 @@ import { useCycleAlerts } from './hooks/useCycleAlerts'
 import { useWeeklyBaseline } from './hooks/useWeeklyBaseline'
 import { SyndicatesPage } from './components/StreetCred'
 import NewItems from './components/NewItems'
+import TradeToast from './components/TradeToast'
 import RightPanel from './components/RightPanel'
 import SettingsDialog, { type Tab as SettingsTab } from './components/SettingsDialog'
 import SetupScreen from './components/SetupScreen'
@@ -168,6 +169,7 @@ function App(): React.JSX.Element {
         <SettingsDialog initialTab={settingsOpen} onClose={() => setSettingsOpen(false)} />
       )}
       <NewItems />
+      <TradeToast />
     </div>
   )
 }

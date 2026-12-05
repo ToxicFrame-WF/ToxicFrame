@@ -97,10 +97,12 @@ export interface Best {
   sellers: number // online sellers among the top orders
 }
 type TopList = { platinum: number; status: string }[]
-const online = (o: { status: string }): boolean =>
-  o.status !== 'offline' && o.status !== 'invisible'
+// only players in game can trade now; website-only sellers made "lowest" and "Match X" wrong
+const online = (o: { status: string }): boolean => o.status === 'ingame'
 const TROLL_SELL = 0.6 // a sell order under 60% of the reference is bait
 const TROLL_BUY = 1.5 // a buy order over 150% of the reference is a troll
+const GAP_SELL = 0.8 // the cheapest seller 20%+ below the next one and the week median is bait
+const GAP_BUY = 1.25 // the best buyer 25%+ above the next one and the week median is a troll
 const middle = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b)
   const m = s.length >> 1
@@ -111,7 +113,25 @@ const middle = (xs: number[]): number => {
 export function untrolled(prices: number[], med7: number, side: 'sell' | 'buy'): number[] {
   if (!prices.length) return prices
   const ref = middle(med7 > 0 ? [...prices, med7] : prices)
-  return prices.filter((p) => (side === 'sell' ? p >= ref * TROLL_SELL : p <= ref * TROLL_BUY))
+  const kept = prices.filter((p) =>
+    side === 'sell' ? p >= ref * TROLL_SELL : p <= ref * TROLL_BUY
+  )
+  if (med7 <= 0) return kept
+  // A percentage of the price lets big gaps through on expensive items (650 on a 1000p set), so
+  // also drop the best order while it stands alone: far from the next one AND the week median.
+  const best = (xs: number[]): number => (side === 'sell' ? Math.min(...xs) : Math.max(...xs))
+  const out = [...kept]
+  while (out.length > 1) {
+    const b = best(out)
+    const next = best(out.filter((_, i) => i !== out.indexOf(b)))
+    const alone =
+      side === 'sell'
+        ? b <= next * GAP_SELL && b <= med7 * GAP_SELL
+        : b >= next * GAP_BUY && b >= med7 * GAP_BUY
+    if (!alone) break
+    out.splice(out.indexOf(b), 1)
+  }
+  return out
 }
 export function onlineBest(o: { sell: TopList; buy: TopList }, med7 = 0): Best {
   const sell = untrolled(
@@ -168,7 +188,7 @@ export function liveFlip(b: Best | undefined, med7: number): Live {
 }
 
 // A live price is only "live" while it is younger than this (the main process re-checks
-// every 5 min, a full pass takes ~13 min); older ones, e.g. saved before a restart, are estimates.
-export const LIVE_FRESH_MS = 30 * 60_000
+// every 5 min, a full pass takes ~35 min); older ones, e.g. saved before a restart, are estimates.
+export const LIVE_FRESH_MS = 60 * 60_000
 export const isFresh = (at: number | undefined, now: number): boolean =>
   typeof at === 'number' && now - at <= LIVE_FRESH_MS

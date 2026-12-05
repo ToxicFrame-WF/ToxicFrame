@@ -1,5 +1,5 @@
 import { SearchBox as BaseSearchBox } from './SearchBox'
-import Dropdown from './Dropdown'
+import SortControl from './SortControl'
 import { buildLookup, slugForName } from '../itemLookup'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useState } from 'react'
@@ -11,8 +11,10 @@ import { requestPrices, usePriceStore } from '../hooks/priceStore'
 import { clock } from '../clock'
 import {
   priceOn,
+  latestFirst,
   setBreakdown,
   tradeStats,
+  netByDay,
   type Breakdown,
   type Flip,
   type Trade
@@ -21,6 +23,8 @@ import { partPrice } from '../marketTools'
 import WikiIcon from './WikiIcon'
 import HoverCard from './HoverCard'
 import PlatIcon from './PlatIcon'
+import ScreenRefresh from './ScreenRefresh'
+import { useTradesVersion } from '../hooks/useTradesVersion'
 
 // Trading > Analytics, from the app's trade log (Sold on My Orders and AlecaFrame imports).
 // Market activity lives in MarketActivity.tsx and borrows the small parts exported here.
@@ -165,32 +169,6 @@ const bundle = (name: string): { base: string; label: string } => {
     : { base: name, label: name }
 }
 
-// A small "Sort by" select: quieter than a button so it doesn't compete with the numbers.
-function SortBox({
-  label,
-  options,
-  value,
-  onChange
-}: {
-  label: string
-  options: string[]
-  value?: string
-  onChange?: (v: string) => void
-}): React.JSX.Element {
-  const [own, setOwn] = useState(options[0])
-  return (
-    <label className="flex items-center gap-2 text-xs text-slate-400">
-      {label}
-      <Dropdown
-        size="sm"
-        value={value ?? own}
-        onChange={onChange ?? setOwn}
-        options={options.map((o) => ({ value: o, label: o }))}
-      />
-    </label>
-  )
-}
-
 export function SearchBox({
   value,
   onChange
@@ -249,21 +227,10 @@ function NetChart({
   from: number
   to: number
 }): React.JSX.Element | null {
-  const { net, vol } = useMemo(() => {
-    const n = Math.max(1, Math.min(60, Math.ceil((to - from) / DAY)))
-    const size = (to - from) / n || 1
-    const net = new Array<number>(n).fill(0)
-    const vol = new Array<number>(n).fill(0)
-    for (const t of trades) {
-      if (t.type === 'trade') continue
-      const i = Math.min(n - 1, Math.max(0, Math.floor((t.at - from) / size)))
-      const total = t.platinum * t.quantity
-      vol[i] += total
-      net[i] += t.type === 'sell' ? total : -total
-    }
-    for (let i = 1; i < n; i++) net[i] += net[i - 1]
-    return { net, vol }
-  }, [trades, from, to])
+  const days = useMemo(() => netByDay(trades, from, to), [trades, from, to])
+  const [hover, setHover] = useState<{ i: number; x: number; y: number } | null>(null)
+  const net = days.map((d) => d.net)
+  const vol = days.map((d) => d.vol)
   if (!vol.some(Boolean)) return null
   const lo = Math.min(0, ...net)
   const span = Math.max(...net, 0) - lo || 1
@@ -272,6 +239,7 @@ function NetChart({
   const y = (v: number): number => 4 + (1 - (v - lo) / span) * 52
   const day = (t: number): string =>
     new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short', year: '2-digit' })
+  const hd = hover ? days[hover.i] : null
   const up = net[net.length - 1] >= 0
   return (
     <>
@@ -279,6 +247,15 @@ function NetChart({
         viewBox="0 0 100 60"
         preserveAspectRatio="none"
         className="h-56 w-full"
+        onMouseMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          const i = Math.min(
+            net.length - 1,
+            Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * net.length))
+          )
+          setHover({ i, x: e.clientX, y: e.clientY })
+        }}
+        onMouseLeave={() => setHover(null)}
         role="img"
         aria-label={`Net platinum went from 0 to ${Math.round(net[net.length - 1])} in this period`}
       >
@@ -307,12 +284,54 @@ function NetChart({
           strokeWidth="2.5"
           vectorEffect="non-scaling-stroke"
         />
+        {hover && (
+          <line
+            x1={hover.i * w + w / 2}
+            x2={hover.i * w + w / 2}
+            y1="0"
+            y2="60"
+            stroke="rgba(111,208,214,0.6)"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
       <div className="flex justify-between text-xs !normal-case !tracking-normal text-slate-400">
-        <span>{day(from)}</span>
-        <span>{day((from + to) / 2)}</span>
-        <span>{day(to)}</span>
+        <span>{day(days[0].start)}</span>
+        <span>{day(days[Math.floor((days.length - 1) / 2)].start)}</span>
+        <span>{day(days[days.length - 1].start)}</span>
       </div>
+      {hover && hd && (
+        <div
+          role="tooltip"
+          className="nc-dialog-card pointer-events-none fixed z-50 w-64 text-left bg-transparent"
+          style={
+            hover.x + 16 + 256 > window.innerWidth
+              ? { right: window.innerWidth - hover.x + 16, top: hover.y + 16 }
+              : { left: hover.x + 16, top: hover.y + 16 }
+          }
+        >
+          <NcCard title={day(hd.start)}>
+            <div className="flex flex-col gap-1 p-4 text-sm !normal-case !tracking-normal">
+              <div className="nc-name mb-2 text-base font-bold text-white">{day(hd.start)}</div>
+              <span className="flex justify-between">
+                Net that day
+                <Plat
+                  value={`${hd.received - hd.spent > 0 ? '+' : ''}${Math.round(hd.received - hd.spent).toLocaleString()}`}
+                />
+              </span>
+              <span className="flex justify-between text-slate-300">
+                Received <Plat value={Math.round(hd.received).toLocaleString()} />
+              </span>
+              <span className="flex justify-between text-slate-300">
+                Spent <Plat value={Math.round(hd.spent).toLocaleString()} />
+              </span>
+              <span className="flex justify-between text-slate-300">
+                Trades <b>{hd.trades}</b>
+              </span>
+            </div>
+          </NcCard>
+        </div>
+      )}
     </>
   )
 }
@@ -384,15 +403,17 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
     { id: 'partners', label: 'Partners', icon: '♙' }
   ] as const
   const [query, setQuery] = useState('')
-  const [sortBy, setSortBy] = useState('Total platinum')
+  const [sortBy, setSortBy] = useState('platinum')
+  const [sortReverse, setSortReverse] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const meta = useItemMeta()
   const prices = usePriceStore()
   const now = useNow(60_000)
+  const [tv, refreshTrades] = useTradesVersion()
   const [trades, setTrades] = useState<Trade[]>([])
   useEffect(() => {
     window.api.getTrades().then(setTrades)
-  }, [])
+  }, [tv])
   const len = PERIOD_DAYS[period] * DAY
   const from = useMemo(
     () => (period === 'all' ? Math.min(now, ...trades.map((t) => t.at)) : now - len),
@@ -532,6 +553,7 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
           icon: f.icon,
           quantity: f.units,
           platinum: f.profit,
+          last: Math.max(0, ...f.trades.map((t) => t.at)),
           f
         }))
       : (ranking === 'sales'
@@ -543,10 +565,13 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
   )
     .filter((r) => !q || r.name.toLowerCase().includes(q))
     .sort((a, b) =>
-      sortBy === 'Quantity' || sortBy === 'Trades'
-        ? b.quantity - a.quantity
-        : b.platinum - a.platinum
+      sortBy === 'latest'
+        ? latestFirst(a, b)
+        : sortBy === 'quantity'
+          ? b.quantity - a.quantity
+          : b.platinum - a.platinum
     )
+  if (sortReverse) rows.reverse()
   const visible = showAll || q ? rows : rows.slice(0, SHOWN)
   const cols =
     ranking === 'flips'
@@ -567,6 +592,7 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
 
   return (
     <div className="flex flex-col gap-4 p-4 text-slate-100">
+      <ScreenRefresh onClick={refreshTrades} title="Reload trades" />
       <div className="grid grid-cols-1 gap-4 min-[1000px]:grid-cols-[22rem_minmax(0,1fr)]">
         <NcCard title={'Net platinum'}>
           <div className={`${card} flex h-full flex-col gap-2 p-5`}>
@@ -736,7 +762,7 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
           </div>
         </NcCard>
 
-        <NcCard title={'Trade rankings'}>
+        <NcCard title={'Trade breakdown'}>
           <div className={`${card} overflow-hidden`}>
             <div className="flex flex-wrap items-center gap-3 p-4">
               <div className="flex gap-1.5">
@@ -746,7 +772,7 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
                     onClick={() => {
                       setRanking(t.id)
                       setShowAll(false)
-                      setSortBy(t.id === 'partners' ? 'Trades' : 'Total platinum')
+                      setSortBy(t.id === 'partners' ? 'quantity' : 'platinum')
                     }}
                     aria-pressed={ranking === t.id}
                     className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold ${
@@ -761,15 +787,16 @@ export function YourTrading({ period }: { period: Period }): React.JSX.Element {
                 ))}
               </div>
               <SearchBox value={query} onChange={setQuery} />
-              <SortBox
-                label="Sort by"
+              <SortControl
+                reverse={sortReverse}
+                onReverse={setSortReverse}
                 value={sortBy}
                 onChange={setSortBy}
-                options={
-                  ranking === 'partners'
-                    ? ['Trades', 'Total platinum']
-                    : ['Total platinum', 'Quantity']
-                }
+                options={[
+                  { value: 'platinum', label: 'Total platinum' },
+                  { value: 'quantity', label: ranking === 'partners' ? 'Trades' : 'Quantity' },
+                  { value: 'latest', label: 'Latest trade' }
+                ]}
               />
             </div>
             <div

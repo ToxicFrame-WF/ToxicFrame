@@ -17,6 +17,10 @@ export interface ExportDeps {
   backoff?: number
 }
 
+// browse.wf's stand-in for arcanes that have no picture of their own yet (codexSecret ones such as
+// Akimbo Slip Shot): every one shares it, so it is no picture of the item. Other sources do better.
+export const isPlaceholderIcon = (icon: string): boolean => /\/ArcaneProjectionCT\.png$/.test(icon)
+
 export const EXPORT_MAX_AGE = 7 * 24 * 60 * 60 * 1000
 const EXPORT_BACKOFF = 10 * 60 * 1000 // after a failed download
 

@@ -8,6 +8,7 @@ import { useItemMeta } from '../hooks/useItemMeta'
 import { usePersisted } from '../hooks/usePersisted'
 import { flips, isFresh, liquidity, movers, partPrice, setDeals } from '../marketTools'
 import { useNow } from '../hooks/useWorldState'
+import { useInventoryItems } from '../hooks/useInventoryItems'
 import { updateSettings, useSettings } from '../settings'
 
 // Trading > Market activity: tools for finding trades, from a background scan of every
@@ -134,11 +135,18 @@ function LiveTag({ deal, now }: { deal?: LiveDeal; now: number }): React.JSX.Ele
 
 export function MarketActivity(): React.JSX.Element {
   const meta = useItemMeta()
+  const inv = useInventoryItems()
   const [stats, setStats] = useState<MarketStats | null>(null)
   const [progress, setProgress] = useState<MarketProgress | null>(null)
   const [tab, setTab] = usePersisted<Tab>('Market.tab', 'sets')
   const [rising, setRising] = usePersisted('Market.rising', true)
   const [query, setQuery] = usePersisted('Market.query', '')
+  const [showOwned, setShowOwned] = usePersisted('Market.showOwned', false)
+  const owned = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const r of inv.parts) if (r.slug) m.set(r.slug, (m.get(r.slug) ?? 0) + r.count)
+    return m
+  }, [inv.parts])
   const [showAll, setShowAll] = useState(false)
   const [open, setOpen] = useState<string | null>(null) // set row showing its parts
   // the clicked column per tab (none = the tool's own order), kept like the tab itself
@@ -262,6 +270,20 @@ export function MarketActivity(): React.JSX.Element {
       ? [...matched].sort((a, b) => liveRank(b.slug) - liveRank(a.slug))
       : matched
   const visible = showAll || q ? found : found.slice(0, SHOWN)
+  // re-check the top 10 rows as listed now; the list is fixed at the click, rows re-sort as prices land
+  const [refreshing, setRefreshing] = useState<{ n: number; of: number } | null>(null)
+  const refreshTop = async (): Promise<void> => {
+    const slugs = visible.slice(0, 10).map((r) => r.slug)
+    for (let n = 0; n < slugs.length; n++) {
+      setRefreshing({ n, of: slugs.length })
+      try {
+        await window.api.refreshMarketRow(slugs[n])
+      } catch {
+        // a failed row is skipped
+      }
+    }
+    setRefreshing(null)
+  }
   const scanned = Object.keys(items).length
   const scanning = progress?.scanning ?? stats?.scanning ?? false
   const done = progress?.done ?? stats?.done ?? 0
@@ -344,8 +366,8 @@ export function MarketActivity(): React.JSX.Element {
           </label>
           <span className="text-xs !normal-case !tracking-normal text-slate-400">
             While this page is open (or deal alerts are on), Set vs parts and Flip finder are priced
-            from players online now: every set item and flip candidate, re-checked every 5–15
-            minutes (the “live” tags). Greyed “est.” rows are not checked yet and use this week’s
+            from players online now: every set item and flip candidate, re-checked about every half
+            hour (the “live” tags). Greyed “est.” rows are not checked yet and use this week’s
             median sales.
           </span>
         </div>
@@ -392,7 +414,38 @@ export function MarketActivity(): React.JSX.Element {
                 ))}
               </div>
             )}
+            {tab === 'sets' && (
+              <button
+                onClick={() => setShowOwned(!showOwned)}
+                aria-pressed={showOwned}
+                title="Show how many of each part you own when a set is open"
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold ${
+                  showOwned
+                    ? 'border-[#3fa9b0] bg-[#3fa9b0]/20 text-[#6fd0d6]'
+                    : 'nc-quiet border-white/15 bg-transparent text-slate-300 hover:text-white'
+                }`}
+              >
+                Show owned
+              </button>
+            )}
             <SearchBox value={query} onChange={setQuery} />
+            {(tab === 'sets' || tab === 'flips') && (
+              <button
+                onClick={() => void refreshTop()}
+                disabled={refreshing != null}
+                title="Re-check the prices of the top 10 rows now"
+                className="flex h-9 items-center gap-2 rounded-lg px-3 border border-slate-600 bg-slate-900/60 text-sm hover:bg-slate-800 disabled:opacity-50"
+              >
+                <span className={`flex ${refreshing != null ? 'animate-spin' : ''}`}>
+                  <Icon name="refresh" />
+                </span>
+                {refreshing != null && (
+                  <span>
+                    {refreshing.n}/{refreshing.of}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
           <p className="px-5 pb-3 text-sm !normal-case !tracking-normal text-slate-300">{about}</p>
           <div className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_7rem_6rem] gap-3 border-t border-slate-700 bg-slate-900/40 px-5 py-2 text-xs text-slate-300">
@@ -461,12 +514,22 @@ export function MarketActivity(): React.JSX.Element {
                       key={p.slug}
                       className="grid grid-cols-[minmax(0,1fr)_7rem_7rem_7rem_6rem] items-center gap-3 bg-slate-900/40 py-1.5 pl-16 pr-5 text-sm"
                     >
-                      <ItemButton
-                        slug={p.slug}
-                        name={`${name(p.slug)}${p.qty > 1 ? ` ×${p.qty}` : ''}`}
-                        icon={meta[p.slug]?.icon}
-                        small
-                      />
+                      <span className="flex min-w-0 items-center gap-3">
+                        <ItemButton
+                          slug={p.slug}
+                          name={`${name(p.slug)}${p.qty > 1 ? ` ×${p.qty}` : ''}`}
+                          icon={meta[p.slug]?.icon}
+                          small
+                        />
+                        {showOwned && (
+                          <span
+                            className={`shrink-0 text-xs !normal-case !tracking-normal ${owned.get(p.slug) ? 'text-[#6fd0d6]' : 'text-white/40'}`}
+                          >
+                            ×{owned.get(p.slug) ?? 0}
+                            {owned.get(p.slug) ? ' owned' : ''}
+                          </span>
+                        )}
+                      </span>
                       <span
                         title={
                           lp?.low != null

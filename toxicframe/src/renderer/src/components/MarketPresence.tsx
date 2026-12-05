@@ -38,15 +38,12 @@ export default function MarketPresence(): React.JSX.Element {
     window.api.getWfmPresence().then(setLive)
     return window.api.onWfmPresence(setLive)
   }, [])
-  // after a restart, set the status you last picked again (the socket only opens on a pick),
-  // or hand over to Auto, which sets it from whether the game runs
+  // after a restart, show the status warframe.market has now (sends nothing), or hand over to
+  // Auto, which sets it from whether the game runs. Picking a status is what sends one.
   useEffect(() => {
     if (!linked) return
-    if (auto) void window.api.setWfmPresenceAuto(true, picked ?? 'online')
-    else {
-      void window.api.setWfmPresenceAuto(false, picked ?? 'online')
-      if (picked) void window.api.setWfmPresence(picked)
-    }
+    void window.api.setWfmPresenceAuto(auto, picked ?? 'online')
+    if (!auto) void window.api.listenWfmPresence()
   }, [linked, auto]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!linked)
@@ -70,7 +67,7 @@ export default function MarketPresence(): React.JSX.Element {
         )}
       </>
     )
-  const shown = live ?? picked ?? 'invisible'
+  const shown = live ?? 'invisible'
   const opt = OPTIONS.find((o) => o[0] === shown) ?? OPTIONS[0]
   const pick = (v: WfmPresence): void => {
     setPicked(v)

@@ -1,7 +1,7 @@
 import { wfmFetch } from './wfm'
 import { getWfmStatus, getWfmToken, wfmLogout } from './wfmAccount'
 import { getBookEntry, feedFromFull } from './orderBook'
-import { saveTrade, readSavedOrders, saveOrders } from './tradeLog'
+import { claimTrackedTrade, saveTrade, readSavedOrders, saveOrders } from './tradeLog'
 
 // Read-only market data: the linked account's own orders, and the top orders for any item.
 const V2 = 'https://api.warframe.market/v2'
@@ -221,10 +221,14 @@ export async function closeOrder(
   const o = known.find((k) => k.id === id)
   if (res.ok && o) {
     let logged = true
-    if (actual?.log !== false)
+    const type = o.type === 'buy' ? 'buy' : 'sell'
+    // a trade auto-track already logged but could not close: link to it, don't log it twice
+    const tracked =
+      actual?.log !== false && (await claimTrackedTrade(type, o.itemId, qty).catch(() => false))
+    if (actual?.log !== false && !tracked)
       logged = await saveTrade({
         at: Date.now(),
-        type: o.type === 'buy' ? 'buy' : 'sell',
+        type,
         itemId: o.itemId,
         platinum: actual?.platinum ?? o.platinum,
         quantity: qty,

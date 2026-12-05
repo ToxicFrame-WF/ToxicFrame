@@ -2,6 +2,36 @@
 
 What changed in each ToxicFrame release, newest first. Full notes and downloads: [Releases](https://github.com/ToxicFrame-WF/ToxicFrame/releases).
 
+## [1.0.2] - 2026-12-05
+
+Trades are tracked from the game by themselves again, prices only count players who can trade right now, and the relic overlay is steadier.
+
+### Added
+- **My orders:** pressing **Sold** for a trade that was already tracked counts it once, not twice.
+- **Market activity:** a refresh button for the top 10 rows. Items you search in Buy / Sell refresh first, along with their whole set. "Show owned" shows how many of each part you own in Set vs parts.
+- **Analytics:** Net over time by calendar day, with a hover card for each day. New "Latest trade" sort in Trade breakdown.
+- **Stats / Analytics:** a refresh button. Both pages, My orders and My contracts update by themselves after a trade.
+- **Inventory Sets:** clicking a part opens it in Buy / Sell.
+
+### Changed
+- **Prices:** "lowest" and live prices only count sellers who are in game, so they match what you can actually buy. A lone order far below (or above) both the next order and the week's median is ignored as a troll price.
+- **warframe.market status:** the app shows your real status from the website, and sets you invisible when you quit.
+- **Buy / Sell:** the button turns green and says "Order posted" when an order goes up.
+- **Whisper alerts** only for chats someone else starts.
+- **Look:** hover tips use the app's style everywhere, the Arbitration history uses the same sort control as other lists, and "Trade rankings" is now "Trade breakdown".
+- **Clock:** 12/24-hour time follows your Windows setting.
+- **Installer:** "Create desktop shortcut" is unticked by default.
+
+### Fixed
+- **Trade tracking:** trades made in game are logged again from the game log, with platinum and clean item names. They close the matching warframe.market order. A green "Trade tracked" note appears top right, and Discord gets the same message.
+- Missing pictures for some Prime sets and arcanes.
+- Doubled Archwing part names ("Kaszas Kaszas Blade").
+- **Relic overlay:** the Recommended relics panel no longer disappears on its own, or when you press Ctrl+Tab. It follows the **All** era tab.
+- Arbitration schedule could stay out of date for up to a week.
+
+### Known issues
+- The overlay can't be scrolled or clicked yet (Ctrl+Tab shows the frame, but the mouse still goes to the game). A rework of the overlay is planned.
+
 ## [1.0.1] - 2026-12-04
 
 Faster pages, less memory, and a round of trading improvements.

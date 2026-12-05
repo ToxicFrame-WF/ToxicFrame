@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createExportStore,
+  isPlaceholderIcon,
   type ExportMeta,
   type Fetched
 } from '../src/backend/browseExportsCore.ts'
@@ -67,4 +68,17 @@ test('a failed refresh keeps the old copy and backs off; no copy means an error'
   await store.ensure('X')
   assert.equal(calls.length, 2) // second call within the backoff did not fetch
   await assert.rejects(store.ensure('Y'))
+})
+
+test('the shared arcane stand-in picture is no icon, real ones are', () => {
+  assert.equal(
+    isPlaceholderIcon(
+      '/Lotus/Interface/Icons/CosmeticEnhancers/Arcanes/Projections/ArcaneProjectionCT.png'
+    ),
+    true
+  )
+  assert.equal(
+    isPlaceholderIcon('/Lotus/Interface/Icons/StoreIcons/Primes/StyanaxPrime.png'),
+    false
+  )
 })

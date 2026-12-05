@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { pictureCandidates } from '../../../backend/pictureUrl'
 
 // Square picture that is always drawn at its true proportions (as a background image, so
 // it can never be stretched). Tries `src`, then `fallback`, then shows `letter`.
@@ -17,7 +18,7 @@ export default function Pic({
   letter?: string
   onFail?: () => void
 }): React.JSX.Element | null {
-  const candidates = [src, ...[fallback].flat()].filter((u): u is string => Boolean(u))
+  const candidates = [src, ...[fallback].flat()].flatMap(pictureCandidates)
   const key = candidates.join('|')
   // how many of the candidates have failed to load (reset automatically when they change)
   const [fails, setFails] = useState({ key, n: 0 })

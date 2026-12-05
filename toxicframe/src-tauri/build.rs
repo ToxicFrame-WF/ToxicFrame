@@ -20,6 +20,7 @@ fn main() {
             "overlay_open",
             "overlay_close",
             "overlay_show",
+            "overlay_clickable",
             "foreground_window",
             "proc_running",
             "secret_get",

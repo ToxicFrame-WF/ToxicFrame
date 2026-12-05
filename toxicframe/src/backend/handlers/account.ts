@@ -4,6 +4,7 @@ import {
   getPresence,
   getPublicStatus,
   setAutoPresence,
+  listenPresence,
   setPresence,
   setPresenceListener,
   stopPresence,
@@ -23,6 +24,7 @@ export const accountHandlers: Record<string, (...args: never[]) => unknown> = {
   },
   'wfm:presence:get': () => getPresence(),
   'wfm:presence:public': () => getPublicStatus(),
+  'wfm:presence:listen': () => listenPresence(),
   'wfm:presence:set': (s: WfmPresence) => setPresence(s),
   'wfm:presence:auto': (on: boolean, base: WfmPresence) => setAutoPresence(on, base),
   'trades:list': () => {

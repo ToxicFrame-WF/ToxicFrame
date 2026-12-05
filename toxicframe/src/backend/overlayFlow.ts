@@ -106,7 +106,8 @@ export async function watchScreen(): Promise<void> {
     if (now === 'riven' && prefs.overlayRiven && !rivenOff) void showRiven(area)
     if (now === 'picker' && getOverlayState().panel === 'recommend') {
       const e = await readEra(prefs.menuScale, img)
-      if (e !== era) setOverlayData('recommend', { era: (era = e) })
+      // a misread era is no era change: keep the last one that read
+      if (e && e !== era) setOverlayData('recommend', { era: (era = e) })
     }
   } catch (e) {
     warnOnce('screen watch failed:', e)

@@ -5,6 +5,8 @@ import {
   deriveFromFull,
   priceFromEntry,
   MAX_AGE_MS,
+  publishDelay,
+  setSiblings,
   type BookEntry,
   type BookOrder,
   type FullOrder
@@ -20,24 +22,26 @@ const o = (platinum: number, status = 'ingame', extra: Partial<FullOrder> = {}):
   ...extra
 })
 
-test('full list: offline dropped, ranks separated, sorted per side', () => {
+test('full list: only in-game orders, ranks separated, sorted per side', () => {
   const list = [
     o(30),
+    o(25),
     o(10, 'offline'),
-    o(20, 'online'),
+    o(20, 'online'), // only on the website: can't trade now
     o(5, 'invisible'),
     o(90, 'ingame', { rank: 10 }),
     o(7, 'ingame', { type: 'buy' }),
+    o(8, 'ingame', { type: 'buy' }),
     o(9, 'online', { type: 'buy' })
   ]
   const [r0, r10] = deriveFromFull('x', list, 1)
   assert.deepEqual(
     r0.sell.map((x) => x.platinum),
-    [20, 30]
+    [25, 30]
   )
   assert.deepEqual(
     r0.buy.map((x) => x.platinum),
-    [9, 7]
+    [8, 7]
   )
   assert.equal(r10.rank, 10)
   assert.deepEqual(
@@ -93,6 +97,34 @@ test('freshness: fresh entry reused, stale refetched, concurrent calls share one
   assert.equal(calls, 4)
 })
 
+test('urgent requests go before older background ones, also when already waiting', async () => {
+  const order: string[] = []
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  const book = createBook({
+    now: () => 10_000,
+    fetchTop: async (slug) => {
+      if (slug === 'busy') await gate // holds the queue while the others line up
+      order.push(slug)
+      return { sell: [], buy: [] }
+    }
+  })
+  book.load(
+    [5, 6, 7].map((at, i) => ({ slug: 'xyz'[i], rank: 0, sell: [], buy: [], fetchedAt: at }))
+  )
+  const all = [
+    book.get('busy'),
+    book.get('old', 0, { maxAge: 0 }), // never fetched: the stalest
+    book.get('x', 0, { maxAge: 0 }),
+    book.get('z', 0, { maxAge: 0, urgent: true }),
+    book.get('y', 0, { maxAge: 0 })
+  ]
+  void book.get('y', 0, { maxAge: 0, urgent: true }) // already waiting: moves up
+  release()
+  await Promise.all(all)
+  assert.deepEqual(order, ['busy', 'z', 'y', 'old', 'x'])
+})
+
 test('failed refetch keeps the last known entry; no entry still rejects', async () => {
   let fail = false
   const book = createBook({
@@ -115,4 +147,38 @@ test('price: own order dropped before the top 5, median still rests on 5 orders'
   const r = priceFromEntry(e, 'x', 0, 'me')
   assert.equal(r.sellers, 5)
   assert.equal(r.lowest, 11)
+})
+
+test('load: saved entries never overwrite newer or equal in-memory ones', async () => {
+  const book = createBook({ now: () => 100, fetchTop: async () => ({ sell: [], buy: [] }) })
+  const mk = (fetchedAt: number): BookEntry => ({
+    slug: 'a',
+    rank: 0,
+    sell: [],
+    buy: [],
+    fetchedAt
+  })
+  const live = mk(100)
+  book.put(live)
+  book.load([mk(50)])
+  assert.equal(book.peek('a'), live)
+  book.load([mk(100)])
+  assert.equal(book.peek('a'), live)
+  const newer = mk(200)
+  book.load([newer])
+  assert.equal(book.peek('a'), newer)
+  book.load([{ ...mk(1), slug: 'b' }])
+  assert.equal(book.peek('b')?.fetchedAt, 1)
+})
+
+test('setSiblings: from a part or the set itself; none for a loose item', () => {
+  const sets = { s_set: [{ slug: 'p1' }, { slug: 'p2' }] }
+  assert.deepEqual(setSiblings('p1', sets), ['s_set', 'p2'])
+  assert.deepEqual(setSiblings('s_set', sets), ['p1', 'p2'])
+  assert.deepEqual(setSiblings('x', sets), [])
+})
+
+test('publishDelay: soon after a quiet spell, throttled during a burst', () => {
+  assert.equal(publishDelay(0, 100_000, 20_000), 1000)
+  assert.equal(publishDelay(95_000, 100_000, 20_000), 15_000)
 })

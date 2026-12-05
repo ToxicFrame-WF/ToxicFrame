@@ -108,6 +108,9 @@ export default function BuySell({
   const [postRank, setPostRank] = useState('')
   const [posting, setPosting] = useState(false)
   const [postMsg, setPostMsg] = useState<string | null>(null)
+  const [posted, setPosted] = useState(false)
+  const postedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(postedTimer.current), [])
 
   const [listOpen, setListOpen] = useState(false)
   // every item A to Z while nothing is typed, so the list can be browsed like a menu
@@ -433,8 +436,9 @@ export default function BuySell({
                 />
               </label>
               <button
-                disabled={posting}
+                disabled={posting || posted}
                 onClick={async () => {
+                  clearTimeout(postedTimer.current)
                   setPosting(true)
                   setPostMsg(null)
                   const rank =
@@ -449,14 +453,23 @@ export default function BuySell({
                     rank
                   })
                   setPosting(false)
-                  setPostMsg(r.ok ? 'Order posted.' : (r.error ?? 'That did not work.'))
+                  if (r.ok) {
+                    setPosted(true)
+                    postedTimer.current = setTimeout(() => setPosted(false), 2500)
+                  } else setPostMsg(r.error ?? 'That did not work.')
                 }}
-                className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 ${tab === 'sell' ? 'bg-rose-900/60 hover:bg-rose-800/70' : 'bg-emerald-900/60 hover:bg-emerald-800/70'}`}
+                className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 ${posted ? '!border !border-emerald-400/50 !bg-emerald-900/60 !text-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.45)] disabled:!opacity-100' : tab === 'sell' ? 'bg-rose-900/60 hover:bg-rose-800/70' : 'bg-emerald-900/60 hover:bg-emerald-800/70'}`}
               >
-                {posting ? 'Posting…' : tab === 'sell' ? 'Post sell' : 'Post buy'}
+                {posting
+                  ? 'Posting…'
+                  : posted
+                    ? '✓ Order posted'
+                    : tab === 'sell'
+                      ? 'Post sell'
+                      : 'Post buy'}
               </button>
             </div>
-            {postMsg && <p className="mt-1 text-xs text-slate-300">{postMsg}</p>}
+            {postMsg && <p className="mt-1 text-xs text-rose-300">{postMsg}</p>}
           </div>
         </div>
       )}
