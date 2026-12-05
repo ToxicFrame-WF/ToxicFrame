@@ -5,4 +5,5 @@ out
 .eslintcache
 *.log*
 !tests/fixtures/eelog/*.log
+!tests/fixtures/trades/*.log
 .playwright-cli
