@@ -16,6 +16,7 @@ import {
 } from '../inventoryMeta'
 import { getCraftables } from '../craftingData'
 import { getRecipeMap } from '../recipes'
+import { imageFor } from '../browseIcons'
 
 // IPC handlers shared by the Electron main process and the Tauri backend webview. Electron-free.
 export const itemHandlers: Record<string, (...args: never[]) => unknown> = {
@@ -26,6 +27,10 @@ export const itemHandlers: Record<string, (...args: never[]) => unknown> = {
   'icons:planets': () => getPlanetIcons(),
   'icons:voidTraces': async () => (await itemData(), getVoidTraceIcon()),
   'mastery:icons': () => getMasteryIcons(),
+  'icons:items': async (names: string[]) => (
+    await itemData(),
+    Object.fromEntries((Array.isArray(names) ? names : []).map((n) => [n, imageFor(String(n))]))
+  ),
   'wiki:acquisition': (item: string) => wikiAcquisition(String(item)),
   'mastery:catalog': async () => (await itemData(), getMasteryCatalog()),
   'mastery:starchart': () => getStarchartData(),

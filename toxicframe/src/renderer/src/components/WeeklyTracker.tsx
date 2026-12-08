@@ -20,6 +20,7 @@ import {
   weeklyCounts,
   type WeeklyTask,
   weekStatus,
+  type WeeklyLogged,
   type WeeklyStart,
   type WeeklyTicks
 } from '../weekly'
@@ -57,6 +58,7 @@ export default function WeeklyTracker({
   const [start] = usePersisted<WeeklyStart>('Weekly.start', null)
   const [bothArchimedeas, setBothArchimedeas] = usePersisted('Weekly.bothArchimedeas', false)
   const [eliteRewards, setEliteRewards] = usePersisted('Weekly.eliteRewards', false)
+  const [logged] = usePersisted<WeeklyLogged>('Weekly.logged', { week, ids: [] })
   const [newTask, setNewTask] = useState('')
 
   // this week's counts; the first inventory of a new week becomes the comparison point
@@ -79,7 +81,17 @@ export default function WeeklyTracker({
     tasks,
     counted,
     groupDone
-  } = weekStatus({ week, counts, start, ticks, hidden, custom, bothArchimedeas, eliteRewards })
+  } = weekStatus({
+    week,
+    counts,
+    start,
+    ticks,
+    hidden,
+    custom,
+    bothArchimedeas,
+    eliteRewards,
+    logged
+  })
   const setRuns = (t: WeeklyTask, n: number): void =>
     setTicks({
       week,

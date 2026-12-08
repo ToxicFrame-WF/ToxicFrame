@@ -94,7 +94,69 @@ const SHOTS: [string, string, string, number][] = [
   ['riven-confirm.png', 'riven-confirm', 'rivenCycle', 85],
   ['riven-confirm-locked-trait.png', 'riven-confirm-locked', 'rivenCycle', 85],
   ['riven-chat-item-details.png', 'riven-chat', 'rivenChat', 85],
-  ['loading.png', 'loading', 'none', 85]
+  ['loading.png', 'loading', 'none', 85],
+  // Vitruvian UI theme (the game's default; the shots above are Stalker), 2026-12-08
+  ['Vitruvian/Screenshot 2026-12-08 184111.png', 'vitruvian-menu-relics-all', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184117.png', 'vitruvian-menu-relics-lith', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184119.png', 'vitruvian-menu-relics-meso', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184123.png', 'vitruvian-menu-relics-neo', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184125.png', 'vitruvian-menu-relics-axi', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184128.png', 'vitruvian-menu-relics-requiem', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184227.png', 'vitruvian-loading', 'none', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184650.png', 'vitruvian-rewards-4', 'rewards', 85],
+  ['Vitruvian/Screenshot 2026-12-08 184704.png', 'vitruvian-picker-selected', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 185245.png', 'vitruvian-rewards-4-b', 'rewards', 85],
+  ['Vitruvian/Screenshot 2026-12-08 185301.png', 'vitruvian-picker-all', 'picker', 85],
+  ['Vitruvian/Screenshot 2026-12-08 185529.png', 'vitruvian-riven-cycle', 'rivenCycle', 85],
+  ['Vitruvian/Screenshot 2026-12-08 185541.png', 'vitruvian-riven-confirm', 'rivenCycle', 85],
+  ['Vitruvian/Screenshot 2026-12-08 185602.png', 'vitruvian-riven-chat', 'rivenChat', 85],
+  // High Contrast UI theme (the colour-blind one), 2026-12-08
+  ['High Contrast/Screenshot 2026-12-08 185745.png', 'high-contrast-menu-relics-all', 'picker', 85],
+  [
+    'High Contrast/Screenshot 2026-12-08 185749.png',
+    'high-contrast-menu-relics-lith',
+    'picker',
+    85
+  ],
+  [
+    'High Contrast/Screenshot 2026-12-08 185752.png',
+    'high-contrast-menu-relics-meso',
+    'picker',
+    85
+  ],
+  ['High Contrast/Screenshot 2026-12-08 185754.png', 'high-contrast-menu-relics-neo', 'picker', 85],
+  ['High Contrast/Screenshot 2026-12-08 185757.png', 'high-contrast-menu-relics-axi', 'picker', 85],
+  [
+    'High Contrast/Screenshot 2026-12-08 185801.png',
+    'high-contrast-menu-relics-requiem',
+    'picker',
+    85
+  ],
+  ['High Contrast/Screenshot 2026-12-08 185811.png', 'high-contrast-riven-cycle', 'rivenCycle', 85],
+  [
+    'High Contrast/Screenshot 2026-12-08 185814.png',
+    'high-contrast-riven-cycle-locked',
+    'rivenCycle',
+    85
+  ],
+  [
+    'High Contrast/Screenshot 2026-12-08 185822.png',
+    'high-contrast-riven-confirm',
+    'rivenCycle',
+    85
+  ],
+  ['High Contrast/Screenshot 2026-12-08 185833.png', 'high-contrast-riven-chat', 'rivenChat', 85],
+  ['High Contrast/Screenshot 2026-12-08 190257.png', 'high-contrast-rewards-4', 'rewards', 85],
+  ['High Contrast/Screenshot 2026-12-08 190306.png', 'high-contrast-picker-selected', 'picker', 85],
+  ['High Contrast/Screenshot 2026-12-08 190857.png', 'high-contrast-rewards-4-b', 'rewards', 85],
+  [
+    'High Contrast/Screenshot 2026-12-08 190915.png',
+    'high-contrast-picker-selected-b',
+    'picker',
+    85
+  ],
+  ['High Contrast/Screenshot 2026-12-08 191032.png', 'high-contrast-mission-complete', 'none', 85],
+  ['High Contrast/Screenshot 2026-12-08 191058.png', 'high-contrast-picker-meso', 'picker', 85]
 ]
 // extra shots inside the repo's tests/fixtures (no player names), also written as colour fixtures
 const EXTRA: [string, string, string, number][] = [

@@ -68,7 +68,8 @@ export function WeaponStats({ detail }: { detail: ItemDetail }): React.JSX.Eleme
         <Cell label="Reload" value={w.reload} unit="s" />
         <Cell label="Multishot" value={w.multishot} />
         <Cell label="Disposition" value={w.disposition} />
-        <Cell label="Trigger · Noise" value={`${w.trigger ?? '—'} · ${w.noise ?? '—'}`} />
+        <Cell label="Trigger" value={w.trigger} />
+        {w.noise && <Cell label="Noise" value={w.noise} />}
       </div>
       {total > 0 && (
         <>

@@ -127,7 +127,12 @@ async function publish(): Promise<void> {
     }
     for (const [s, p] of Object.entries(prices))
       if ((items[s]?.vol7 ?? 0) >= FLIP_VOL)
-        next[`flip:${s}`] = { kind: 'flip', slug: s, at: p.at, ...liveFlip(p, items[s].med7) }
+        next[`flip:${s}`] = {
+          kind: 'flip',
+          slug: s,
+          at: p.at,
+          ...liveFlip(p, items[s].med7, items[s].low7)
+        }
     deals = next
     platform().emit('market:live', { deals, prices })
     await announce(next)

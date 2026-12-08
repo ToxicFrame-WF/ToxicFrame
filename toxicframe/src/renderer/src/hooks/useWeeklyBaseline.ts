@@ -1,8 +1,18 @@
 import { useEffect, useMemo } from 'react'
+import type { ArchimedeaLogRun } from '../api'
 import { useInventory } from './useInventory'
 import { usePersisted } from './usePersisted'
 import { useNow } from './useWorldState'
-import { weekKey, weeklyCounts, weekStatus, type WeeklyStart, type WeeklyTicks } from '../weekly'
+import {
+  addLogged,
+  advanceStart,
+  weekKey,
+  weeklyCounts,
+  weekStatus,
+  type WeeklyLogged,
+  type WeeklyStart,
+  type WeeklyTicks
+} from '../weekly'
 
 // Runs app-wide (App.tsx), whatever page is open: records the weekly comparison point (the
 // first inventory of the week) and whether Endgame was cleared, for the streak.
@@ -17,6 +27,14 @@ export function useWeeklyBaseline(): void {
   const [bothArchimedeas] = usePersisted('Weekly.bothArchimedeas', false)
   const [eliteRewards] = usePersisted('Weekly.eliteRewards', false)
   const [history, setHistory] = usePersisted<Record<string, boolean>>('Weekly.history', {})
+  const [logged, setLogged] = usePersisted<WeeklyLogged>('Weekly.logged', { week, ids: [] })
+
+  // Archimedea runs EE.log showed finishing; the backend keeps them only while it runs
+  useEffect(() => {
+    const save = (runs: ArchimedeaLogRun[]): void => setLogged((l) => addLogged(l, weekKey(), runs))
+    void window.api.getArchimedeaRuns().then(save, () => {})
+    return window.api.onArchimedeaRuns(save)
+  }, [setLogged])
 
   const counts = useMemo(() => {
     const misc = inv.data?.raw?.MiscItems
@@ -27,9 +45,8 @@ export function useWeeklyBaseline(): void {
   const fetchedAt = inv.data?.fetchedAt ?? 0
   useEffect(() => {
     if (!counts || fetchedAt < Date.parse(week + 'T00:00:00Z')) return
-    if (start?.week !== week) setStart({ week, counts })
-    else if (Object.keys(counts).some((k) => !(k in start.counts)))
-      setStart({ week, counts: { ...counts, ...start.counts } })
+    const next = advanceStart(start, week, counts)
+    if (next !== start) setStart(next)
   }, [counts, start, week, setStart, fetchedAt])
 
   const endgameDone = weekStatus({
@@ -40,7 +57,8 @@ export function useWeeklyBaseline(): void {
     hidden,
     custom,
     bothArchimedeas,
-    eliteRewards
+    eliteRewards,
+    logged
   }).groupDone('Endgame')
   useEffect(() => {
     if (!!history[week] !== endgameDone) setHistory((h) => ({ ...h, [week]: endgameDone }))

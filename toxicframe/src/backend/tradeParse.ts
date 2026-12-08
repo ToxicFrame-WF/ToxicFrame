@@ -10,6 +10,7 @@
 export interface TradeItem {
   name: string
   count: number
+  rank?: number // mods: "Rifle Elementalist (UNCOMMON RANK 0)"
 }
 export interface LoggedTrade {
   user: string
@@ -32,12 +33,19 @@ function item(line: string): TradeItem | null {
   const t = clean(line)
   if (!t) return null
   const m = /^(.*?)\s+x\s*(\d+)$/.exec(t)
-  return m ? { name: m[1].trim(), count: Number(m[2]) } : { name: t, count: 1 }
+  const it = m ? { name: m[1].trim(), count: Number(m[2]) } : { name: t, count: 1 }
+  const r = RANKED.exec(it.name)
+  return r ? { ...it, name: r[1], rank: Number(r[2]) } : it
 }
+
+const RANKED = /^(.*?)\s*\(\w+ RANK (\d+)\)$/i
+// Auto-tracked lines saved before 1.0.4 kept the suffix ("Rifle Elementalist (UNCOMMON RANK 0)"),
+// which split the mod in Stats: the plain name, for loading old logs.
+export const plainTradeName = (name: string): string => RANKED.exec(name)?.[1] ?? name
 
 // the same item on several lines (4 ranked arcanes) is one item with their total count
 function add(list: TradeItem[], it: TradeItem): void {
-  const same = list.find((x) => x.name === it.name)
+  const same = list.find((x) => x.name === it.name && x.rank === it.rank)
   if (same) same.count += it.count
   else list.push(it)
 }
@@ -100,6 +108,7 @@ export interface OrderLike {
   itemId: string
   quantity: number
   platinum: number
+  rank?: number
 }
 
 // What a finished trade means for you. The side with more platinum paid: if you got more
@@ -132,13 +141,13 @@ export function planTrade(
   if (net === 0) return null
   const type = net > 0 ? 'sell' : 'buy'
   const plat = Math.abs(net)
-  // counts left to place, by lower-case name (display name kept for the log)
+  // counts left to place, by lower-case name and rank (display name and rank kept for the log)
   const left = new Map<string, number>()
-  const display = new Map<string, string>()
+  const display = new Map<string, TradeItem>()
   for (const i of (type === 'sell' ? trade.gave : trade.got).filter((i) => !isPlat(i))) {
-    const k = i.name.toLowerCase()
+    const k = i.rank == null ? i.name.toLowerCase() : `${i.name.toLowerCase()}#${i.rank}`
     left.set(k, (left.get(k) ?? 0) + i.count)
-    display.set(k, i.name)
+    display.set(k, i)
   }
   if (!left.size) return null
   const closes: TradePlan['closes'] = []
@@ -164,14 +173,20 @@ export function planTrade(
   }
   for (const [k, count] of left) {
     if (count <= 0) continue
-    const order = orders.find((o) => open(o) && nameOf(o.itemId)?.toLowerCase() === k)
+    const { name, rank } = display.get(k)!
+    // a rank on both sides must agree; arcanes (rank not in the log) match any order
+    const order = orders.find(
+      (o) =>
+        open(o) &&
+        nameOf(o.itemId)?.toLowerCase() === name.toLowerCase() &&
+        (o.rank == null || rank == null || o.rank === rank)
+    )
     const covered = order ? Math.min(count, order.quantity) : 0
     if (order && covered > 0) {
       closes.push({ order, quantity: covered })
-      raw.push({ name: display.get(k)!, quantity: covered, weight: order.platinum, order })
+      raw.push({ name, quantity: covered, weight: order.platinum, order })
     }
-    if (count > covered)
-      raw.push({ name: display.get(k)!, quantity: count - covered, weight: order?.platinum })
+    if (count > covered) raw.push({ name, quantity: count - covered, weight: order?.platinum })
   }
 
   const known = raw.filter((r) => r.weight)

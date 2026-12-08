@@ -92,9 +92,10 @@ export default function ModDetail({
   const [rank, setRank] = useState(row.rank ?? 0)
   const icons = usePlanetIcons()
 
+  const id = row.key.split('#')[0] // Inventory's per-rank rows use "uniqueName#rank"
   useEffect(() => {
-    window.api.getModDetail(row.key).then(setDetail)
-  }, [row.key])
+    window.api.getModDetail(id).then(setDetail)
+  }, [id])
   // the game data lacks sources for ~1 in 7 mods (Nightwave, companions, events): ask the wiki
   const [howTo, setHowTo] = useState<string | null | undefined>(undefined)
   useEffect(() => {

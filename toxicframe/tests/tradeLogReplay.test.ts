@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
   scanTrades,
   planTrade,
+  plainTradeName,
   findTrackedLine,
   NEW_SCAN,
   TRACKED_LINK_MS,
@@ -79,6 +80,39 @@ test('real log: trades close the matching orders', () => {
     plan(3)?.closes.map((c) => c.order.id),
     ['3']
   )
+})
+
+// a ranked mod as the 2026-12-08 log names it: "(UNCOMMON RANK 0)" after the name
+test('ranked mod: the rank suffix is read and closes only an order of that rank', () => {
+  const block = [
+    '1499.853 Script [Info]: Dialog.lua: Dialog::CreateOkCancel(description=Are you sure you want to accept this trade? You are offering:',
+    'Rifle Elementalist (UNCOMMON RANK 0)',
+    '',
+    'and will receive from Trader9 the following:',
+    'Platinum x 10, title= leftItem=/Menu/Confirm_Item_Ok, rightItem=/Menu/Confirm_Item_Cancel)',
+    '1503.858 Script [Info]: Dialog.lua: Dialog::CreateOk(description=The trade was successful!, title=)'
+  ].join('\r\n')
+  const [trade] = scanTrades(block, NEW_SCAN).done
+  assert.deepEqual(trade.gave, [{ name: 'Rifle Elementalist', count: 1, rank: 0 }])
+  const names = (): string => 'Rifle Elementalist'
+  const order = (id: string, rank?: number): OrderLike => ({
+    id,
+    type: 'sell',
+    itemId: 'r',
+    quantity: 1,
+    platinum: 10,
+    ...(rank == null ? {} : { rank })
+  })
+  const closes = (orders: OrderLike[]): string[] | undefined =>
+    planTrade(trade, orders, names)?.closes.map((c) => c.order.id)
+  assert.deepEqual(closes([order('max', 5), order('r0', 0)]), ['r0'])
+  assert.deepEqual(closes([order('max', 5)]), [])
+  assert.deepEqual(closes([order('any')]), ['any']) // an order without a rank takes any rank
+  assert.equal(planTrade(trade, [], names)?.lines[0].name, 'Rifle Elementalist')
+  // lines logged before the fix get the plain name when the log loads
+  assert.equal(plainTradeName('Rifle Elementalist (UNCOMMON RANK 0)'), 'Rifle Elementalist')
+  assert.equal(plainTradeName('Primed Continuity (LEGENDARY RANK 10)'), 'Primed Continuity')
+  assert.equal(plainTradeName('Khora Prime Set'), 'Khora Prime Set')
 })
 
 test('manual Sold links to the auto-tracked line instead of logging the trade twice', () => {

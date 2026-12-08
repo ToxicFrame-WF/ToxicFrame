@@ -2,7 +2,7 @@ import { platform, readJson } from './platform/platform.ts'
 import { mergeDays, mergeTrades, parseAlecaFrame, removeImported } from './afImport.ts'
 import { getStatsHistory, loadStatsHistory, updateStatsHistory } from './statsHistory.ts'
 import { localDay } from './statsMath.ts'
-import { findTrackedLine } from './tradeParse.ts'
+import { findTrackedLine, plainTradeName } from './tradeParse.ts'
 
 // Trades made through the app (the Sold button on My Orders), kept on disk for "Your trading".
 // warframe.market has no trade history to download, so this log is the only record.
@@ -24,7 +24,9 @@ async function read(): Promise<void> {
   try {
     const t = await readJson<unknown>(file()) // a broken file throws too, so nothing overwrites it
     if (t !== null && !Array.isArray(t)) throw new Error('trade-log.json is not a list')
-    trades = (t as Trade[] | null) ?? []
+    trades = ((t as Trade[] | null) ?? []).map((x) =>
+      x.name && x.name !== plainTradeName(x.name) ? { ...x, name: plainTradeName(x.name) } : x
+    )
     loadError = null
   } catch (e) {
     loadError = e

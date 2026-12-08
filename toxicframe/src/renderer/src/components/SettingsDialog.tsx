@@ -11,6 +11,7 @@ import {
   exportSettings,
   importSettings,
   resetSettings,
+  TIMERS_CARDS,
   updateSettings,
   useSettings
 } from '../settings'
@@ -751,6 +752,31 @@ export default function SettingsDialog({
                   label="Enable 'Stats' tab"
                   hint="Shows or hides the Stats entry in the sidebar"
                 />
+              </Section>
+
+              <Section title="Timers cards">
+                {TIMERS_CARDS.map((c) => {
+                  const arb = c.id === 'arbitrations'
+                  const on = arb
+                    ? settings.arbPrefs.showInTimers
+                    : !settings.timersHidden.includes(c.id)
+                  return (
+                    <Toggle
+                      key={c.id}
+                      on={on}
+                      onChange={(v) =>
+                        arb
+                          ? updateSettings({ arbPrefs: { ...settings.arbPrefs, showInTimers: v } })
+                          : updateSettings({
+                              timersHidden: v
+                                ? settings.timersHidden.filter((x) => x !== c.id)
+                                : [...settings.timersHidden, c.id]
+                            })
+                      }
+                      label={c.label}
+                    />
+                  )
+                })}
               </Section>
 
               <Section

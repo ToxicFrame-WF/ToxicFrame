@@ -22,6 +22,19 @@ export interface ArbPrefs {
   alsoAtStart: boolean
   showInTimers: boolean // the Arbitrations card in Timers & Events
 }
+// Timers cards that can be hidden (Arbitrations has its own switch, arbPrefs.showInTimers)
+export const TIMERS_CARDS: { id: string; label: string }[] = [
+  { id: 'prime', label: 'Prime Resurgence' },
+  { id: 'baro', label: "Baro Ki'Teer" },
+  { id: 'darvo', label: "Darvo's daily deal" },
+  { id: 'resets', label: 'Resets & Sortie' },
+  { id: 'circuit', label: 'The Circuit' },
+  { id: 'alerts', label: 'Alerts & Invasions' },
+  { id: 'cycles', label: 'World cycles' },
+  { id: 'arbitrations', label: 'Arbitrations' },
+  { id: 'incursions', label: 'Steel Path incursions' },
+  { id: 'archimedea', label: 'Deep and Temporal Archimedea' }
+]
 export interface Settings {
   alerts: AlertSettings
   showRightPanel: boolean
@@ -65,6 +78,7 @@ export interface Settings {
   hideFounders: boolean // Mastery: skip the Founders items unless owned or levelled
   formaLevels: boolean // Mastery: count levels 31-40 that need formas
   arbPrefs: ArbPrefs
+  timersHidden: string[] // Timers cards switched off in Settings > General (ids in TIMERS_CARDS); empty = all shown
   fissureAlerts: { rules: FissureRule[]; fired: string[] }
   cycleAlerts: { minutes: number; picks: string[] } // picks: "cetus:night" = notify before it starts
   newItemsHidden: string[] // New items toast: hidden "mod:Common" or whole group "mod:*"
@@ -129,6 +143,7 @@ const DEFAULTS: Settings = {
   },
   cycleAlerts: { minutes: 3, picks: [] },
   fissureAlerts: { rules: [], fired: [] },
+  timersHidden: [],
   arbReminders: [],
   newItemsHidden: [],
   newItemsResourceOnly: []

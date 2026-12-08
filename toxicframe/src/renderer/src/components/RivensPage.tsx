@@ -4,7 +4,15 @@ import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
 import { useInventory } from '../hooks/useInventory'
 import { ownedWeapons, rivenView, weaponLookup } from '../rivenView'
-import { formatStat, parseRivens, rivenName, rivenStats, type Grade, type Riven } from '../rivens'
+import {
+  formatStat,
+  parseRivens,
+  perfectness,
+  rivenName,
+  rivenStats,
+  type Grade,
+  type Riven
+} from '../rivens'
 import RivenDetail from './RivenDetail'
 import { usePersisted } from '../hooks/usePersisted'
 import Pic from './Pic'
@@ -15,6 +23,7 @@ import DrainPolarity from './DrainPolarity'
 
 // Trading > Rivens: your unveiled rivens (weapon, rank, MR, rerolls, stats) and veiled stacks.
 
+type Sort = 'name' | 'grade' | 'mr' | 'rerolls' | 'perfect'
 const GRADES: Grade[] = ['Perfect', 'Good', 'OK', 'Bad']
 
 export default function RivensPage(): React.JSX.Element {
@@ -30,7 +39,7 @@ export default function RivensPage(): React.JSX.Element {
   })
   const [rules, setRules] = useState<Record<string, { good: string[]; neg: string[] }>>({})
   const [gradeFilter, setGradeFilter] = usePersisted<Grade | null>('RivensPage.grade', null)
-  const [sort, setSort] = usePersisted<'name' | 'grade'>('RivensPage.sort', 'grade')
+  const [sort, setSort] = usePersisted<Sort>('RivensPage.sort', 'grade')
   const [sortReverse, setSortReverse] = usePersisted('RivensPage.sortReverse', false)
   useEffect(() => {
     cache.masteryCatalog().then((c) =>
@@ -60,12 +69,20 @@ export default function RivensPage(): React.JSX.Element {
         r.type.toLowerCase().includes(q) ||
         [...r.buffs, ...r.curses].some((s) => s.toLowerCase().includes(q))
     )
-    .sort(
-      (a, b) =>
-        (sort === 'grade'
+    .sort((a, b) => {
+      // MR ascending; rerolls and perfectness descending; no roll data sorts last
+      const key =
+        sort === 'grade'
           ? GRADES.indexOf(gradeOf(a) ?? 'Bad') - GRADES.indexOf(gradeOf(b) ?? 'Bad')
-          : 0) || nameOf(a.weapon).localeCompare(nameOf(b.weapon))
-    )
+          : sort === 'mr'
+            ? a.mr - b.mr
+            : sort === 'rerolls'
+              ? b.rerolls - a.rerolls
+              : sort === 'perfect'
+                ? (perfectness(b) ?? -1) - (perfectness(a) ?? -1)
+                : 0
+      return key || nameOf(a.weapon).localeCompare(nameOf(b.weapon))
+    })
   if (sortReverse) list.reverse()
 
   return (
@@ -104,10 +121,13 @@ export default function RivensPage(): React.JSX.Element {
               reverse={sortReverse}
               onReverse={setSortReverse}
               value={sort}
-              onChange={(v) => setSort(v as 'name' | 'grade')}
+              onChange={(v) => setSort(v as Sort)}
               options={[
                 { value: 'grade', label: 'Riven grade' },
-                { value: 'name', label: 'Weapon name' }
+                { value: 'name', label: 'Weapon name' },
+                { value: 'mr', label: 'Required MR' },
+                { value: 'rerolls', label: 'Rerolls' },
+                { value: 'perfect', label: 'Stat perfectness' }
               ]}
             />
           </div>
@@ -162,10 +182,13 @@ export default function RivensPage(): React.JSX.Element {
                     )
                   })()}
                   {/* MR, rerolls, rank, polarity, like the in-game riven footer */}
-                  <div className="mt-2 grid grid-cols-[1fr_1fr_1fr_auto] items-center border-t border-slate-700 pt-2 text-xs text-slate-300">
+                  <div className="mt-2 grid grid-cols-[1fr_1fr_1fr_1fr_auto] items-center border-t border-slate-700 pt-2 text-xs text-slate-300">
                     <span title="Mastery rank required">MR {r.mr}</span>
                     <span title="Times rerolled">⟳ {r.rerolls}</span>
                     <span>Rank {r.rank}/8</span>
+                    <span title="Average roll position of the stats">
+                      {perfectness(r) !== undefined && `${Math.round(perfectness(r)!)}%`}
+                    </span>
                     <DrainPolarity drain={10 + r.rank} polarity={r.polarity} size={18} />
                   </div>
                 </div>

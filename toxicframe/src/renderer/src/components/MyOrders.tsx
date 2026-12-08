@@ -150,6 +150,65 @@ export default function MyOrders({
       (orders) => orders.filter((x) => x.id !== o.id)
     )
   }
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkPos, setBulkPos] = useState({ top: 0, left: 0 }) // fixed menu spot under the button
+  const [bulkBusy, setBulkBusy] = useState<string | null>(null)
+  const bulkRef = useRef(false)
+  // Runs one call per listed order, one after another; a failed order does not stop the rest.
+  const bulkRun = async (
+    list: MyOrder[],
+    verb: string,
+    call: (o: MyOrder) => Promise<OrderActionResult>,
+    apply: (o: MyOrder) => (orders: MyOrder[]) => MyOrder[]
+  ): Promise<void> => {
+    if (bulkRef.current) return
+    bulkRef.current = true
+    setNotice(null)
+    let done = 0
+    let failed = 0
+    for (const o of list) {
+      setBulkBusy(`${verb} ${++done} of ${list.length}…`)
+      const r = await call(o).catch(() => null)
+      if (r?.ok) setResult((p) => (p ? { ...p, orders: apply(o)(p.orders) } : p))
+      else failed++
+    }
+    bulkRef.current = false
+    setBulkBusy(null)
+    if (failed) setNotice(`${failed} of ${list.length} orders failed.`)
+    load()
+  }
+  const bulkVisible = (visible: boolean): void => {
+    setBulkOpen(false)
+    const list = shown.map((r) => r.order).filter((o) => o.visible !== visible)
+    if (!list.length)
+      return setNotice(`No shown orders to make ${visible ? 'visible' : 'invisible'}.`)
+    void bulkRun(
+      list,
+      visible ? 'Showing' : 'Hiding',
+      (o) => window.api.updateOrder(o.id, { visible }),
+      (o) => patch(o.id, { visible })
+    )
+  }
+  const bulkDelete = async (): Promise<void> => {
+    setBulkOpen(false)
+    const list = shown.map((r) => r.order)
+    if (!list.length) return setNotice('No shown orders to delete.')
+    if (
+      !(await confirmBox({
+        title: 'Delete orders',
+        message: `Delete ${list.length} order${list.length === 1 ? '' : 's'} from warframe.market? This removes them there and cannot be undone.`,
+        confirm: `Delete ${list.length}`,
+        danger: true
+      }))
+    )
+      return
+    void bulkRun(
+      list,
+      'Deleting',
+      (o) => window.api.deleteOrder(o.id),
+      (o) => (orders) => orders.filter((x) => x.id !== o.id)
+    )
+  }
   const [bulkMode, setBulkMode] = useState<'lower' | 'raise' | null>(null)
   const matchLowest = (o: MyOrder, lowest: number): void => {
     void act(
@@ -720,6 +779,57 @@ export default function MyOrders({
         </div>
         <div className="ml-auto flex items-center gap-2">
           <SearchBox value={query} onChange={setQuery} className="w-44" />
+          <button
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setBulkPos({ top: r.bottom + 4, left: r.left })
+              setBulkOpen(!bulkOpen)
+            }}
+            disabled={!!bulkBusy}
+            // same look as FiltersButton next to it
+            className={`nc-quiet flex items-center gap-2 border px-3 py-2 text-sm font-bold !normal-case !tracking-normal hover:border-cyan-300 disabled:opacity-50 ${
+              bulkOpen ? 'border-cyan-300 bg-cyan-400/10' : 'border-cyan-400/60 bg-black/40'
+            }`}
+          >
+            ☰ Bulk actions
+          </button>
+          {bulkOpen &&
+            createPortal(
+              <section
+                style={{ position: 'fixed', top: bulkPos.top, left: bulkPos.left, zIndex: 10000 }}
+                className="w-80 rounded-lg border border-cyan-400/60 bg-[#170710] p-4 shadow-xl"
+              >
+                <div className="mb-1 flex items-center justify-between">
+                  <b>Shown orders</b>
+                  <button
+                    onClick={() => setBulkOpen(false)}
+                    className="rounded-lg border border-slate-600 px-2 py-0.5 hover:bg-slate-800"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <p className="mb-3 text-xs text-slate-400">
+                  Acts on the {shown.length} orders your filters show
+                </p>
+                {(
+                  [
+                    ['◉ Make all visible', '', () => bulkVisible(true)],
+                    ['◌ Make all invisible', '', () => bulkVisible(false)],
+                    ['⌫ Delete all', 'text-red-400', () => bulkDelete()]
+                  ] as [string, string, () => void | Promise<void>][]
+                ).map(([label, cls, run]) => (
+                  <button
+                    key={label}
+                    onClick={() => void run()}
+                    className={`flex w-full items-center justify-between py-2 text-sm hover:bg-slate-800 ${cls}`}
+                  >
+                    <span>{label}</span>
+                    <span>›</span>
+                  </button>
+                ))}
+              </section>,
+              document.querySelector('main') ?? document.body
+            )}
           <SortControl
             reverse={sortReverse}
             onReverse={setSortReverse}
@@ -784,6 +894,7 @@ export default function MyOrders({
         <span />
       </div>
 
+      {bulkBusy && <div className="mb-2 text-sm text-violet-300">{bulkBusy}</div>}
       {notice && (
         <div className="mb-2 flex items-center justify-between rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
           <span>{notice}</span>

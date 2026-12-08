@@ -1,4 +1,9 @@
-import { getCurrentWindow, availableMonitors, primaryMonitor } from '@tauri-apps/api/window'
+import {
+  getCurrentWindow,
+  availableMonitors,
+  currentMonitor,
+  primaryMonitor
+} from '@tauri-apps/api/window'
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi'
 import { fitInto, monitorLabels, titleBarOnScreen, type Screen } from '../monitors'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -29,6 +34,7 @@ const CHANNELS: Record<string, string> = {
   getPlanetIcons: 'icons:planets',
   getVoidTraceIcon: 'icons:voidTraces',
   getMasteryIcons: 'mastery:icons',
+  getItemIcons: 'icons:items',
   getWikiAcquisition: 'wiki:acquisition',
   getMasteryCatalog: 'mastery:catalog',
   getStarchartData: 'mastery:starchart',
@@ -68,6 +74,7 @@ const CHANNELS: Record<string, string> = {
   getTrades: 'trades:list',
   getArbiState: 'arbi:get',
   getArbiRuns: 'arbi:runs',
+  getArchimedeaRuns: 'weekly:archimedea',
   getStatsHistory: 'stats:history',
   getInventory: 'inventory:get',
   refreshInventory: 'inventory:refresh',
@@ -107,6 +114,7 @@ const EVENTS: Record<string, string> = {
   onArbiShow: 'arbi:show',
   onArbiState: 'arbi:state',
   onArbiRuns: 'arbi:runs',
+  onArchimedeaRuns: 'weekly:archimedea',
   onTradesChanged: 'trades:changed',
   onTradeTracked: 'trade:tracked',
   onInventory: 'inventory:updated',
@@ -161,9 +169,13 @@ async function placeOn(name: string): Promise<boolean> {
   await w.maximize()
   return true
 }
-// a saved place with the title bar off every monitor (e.g. an unplugged one): back to the main one
+// a saved place with the title bar off every monitor (e.g. an unplugged one): back to the main one.
+// A maximized window is skipped: at start it reports its un-maximized place, which can stick out of
+// its monitor (it moved the owner's window off a lower side monitor), and Windows maximizes it onto
+// a connected monitor anyway.
 async function rescueOffScreen(): Promise<void> {
   const w = getCurrentWindow()
+  if (await w.isMaximized()) return
   const [pos, size, all] = await Promise.all([w.outerPosition(), w.outerSize(), screens()])
   if (
     titleBarOnScreen(
@@ -196,9 +208,34 @@ ported.setAppPrefs = (p: {
 // every start: onto the picked monitor; otherwise, or when it is gone, only make sure the
 // restored window can still be grabbed (settings.ts loads before window.api, so not via setAppPrefs)
 // main window only: the overlay panels load this page too
+// The window-state plugin only puts a maximized window back when a corner of its un-maximized
+// place lies on a monitor; a normal size bigger than a small side monitor fails that and Windows
+// picks the main one. So the page remembers the monitor it was last maximized on and moves it back.
+const LAST_MONITOR = 'toxicframe.lastMonitor'
+async function noteMonitor(): Promise<void> {
+  if (!(await getCurrentWindow().isMaximized())) return
+  const name = (await currentMonitor())?.name
+  if (name) localStorage.setItem(LAST_MONITOR, name)
+}
+async function backToLastMonitor(): Promise<boolean> {
+  const last = localStorage.getItem(LAST_MONITOR)
+  if (!last || !(await getCurrentWindow().isMaximized())) return false
+  if ((await currentMonitor())?.name === last) return true
+  return placeOn(last) // false when that monitor is gone
+}
 if (getCurrentWindow().label === 'main')
   void (async () => {
-    if (!(startMonitor && (await placeOn(startMonitor)))) await rescueOffScreen()
+    if (!(startMonitor && (await placeOn(startMonitor))) && !(await backToLastMonitor()))
+      await rescueOffScreen()
+    // only after the start placement, so the plugin's fallback spot isn't remembered
+    let t: ReturnType<typeof setTimeout> | undefined
+    const later = (): void => {
+      clearTimeout(t)
+      t = setTimeout(() => void noteMonitor().catch(() => {}), 500)
+    }
+    await getCurrentWindow().onMoved(later)
+    await getCurrentWindow().onResized(later)
+    later()
   })().catch(() => {})
 ported.listMonitors = async () => monitorLabels(await screens())
 ported.minimizeWindow = () => void getCurrentWindow().minimize()

@@ -6,6 +6,7 @@ import { platform } from './platform/platform'
 import { NEW_CHAT_SCAN, scanChats, type ChatScan } from './chatParse'
 import { arbiAbandon, arbiLine, arbiReplay, arbiReset } from './arbiTracker'
 import { gameEventFromLine, type GameEvent } from './gameEvents'
+import { archimedeaLine, NEW_ARCHIMEDEA_SCAN, type ArchimedeaRun } from './archimedeaParse'
 import { isWarframeRunning } from './gameProcess'
 import { getNotifyConfig, notify } from './notify'
 import { NEW_SCAN, scanTrades, type LoggedTrade, type ScanState } from './tradeParse'
@@ -36,6 +37,19 @@ export const setTradeHandler = (fn: (t: LoggedTrade) => void): void => {
 let onGameEvent: (e: GameEvent) => void = () => {}
 export const setGameEventHandler = (fn: (e: GameEvent) => void): void => {
   onGameEvent = fn
+}
+// Archimedea runs that finished while the app watched (or in the log tail read at launch), newest last.
+// shortcut: in memory, stamped when read; a run replayed at launch from a game session that crossed
+// the weekly reset lands in the new week. Rare; fix if it happens.
+const archRuns: (ArchimedeaRun & { at: number })[] = []
+let archScan = NEW_ARCHIMEDEA_SCAN
+export const getArchimedeaRuns = (): (ArchimedeaRun & { at: number })[] => archRuns
+function archLine(line: string): void {
+  const r = archimedeaLine(archScan, line)
+  archScan = r.scan
+  if (!r.done) return
+  archRuns.push({ ...r.done, at: Date.now() })
+  platform().emit('weekly:archimedea', archRuns)
 }
 let partial = new Uint8Array(0) // an unfinished last line, as bytes: a letter may be split across reads
 let debounce: ReturnType<typeof setTimeout> | null = null
@@ -119,6 +133,7 @@ async function readNew(onInfo: () => void): Promise<boolean> {
     const ev = gameEventFromLine(line)
     if (ev) onGameEvent(ev)
     arbiLine(line)
+    archLine(line)
   }
   const loaded = text.includes(MARKER)
   if (loaded) info.lastLoadAt = Date.now()
@@ -150,6 +165,7 @@ export async function startInventoryAutoRefresh(
       if (tail) {
         let text = utf8.decode(tail.bytes)
         if (from > 0) text = text.slice(text.indexOf('\n') + 1) // the first line is cut
+        for (const line of text.split('\n')) archLine(line)
         const open = arbiReplay(text)
         if (open)
           void isWarframeRunning().then(

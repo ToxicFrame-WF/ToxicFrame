@@ -16,6 +16,13 @@ export interface ArbiRun {
   vitus: number // expected Vitus Essence
 }
 
+// an Archimedea run EE.log showed finishing (backend/logWatcher.ts); at = wall clock ms when read
+export interface ArchimedeaLogRun {
+  kind: 'deep' | 'temporal'
+  elite: boolean
+  at: number
+}
+
 export interface ArbiState {
   phase: 'idle' | 'recording' | 'done'
   run: ArbiRun | null
@@ -69,6 +76,7 @@ declare global {
     vol90: number
     med7: number
     med90: number
+    low7?: number | null
     low?: number
     high?: number
     at: number
@@ -166,6 +174,16 @@ declare global {
     sortieExpiry?: string
     archonBoss?: 'Amar' | 'Nira' | 'Boreal'
     prime?: { active: boolean; expiry: string; items: StockItem[] }
+    darvo?: {
+      name: string
+      image?: string
+      originalPrice: number
+      salePrice: number
+      discount: number
+      total: number
+      sold: number
+      expiry: string
+    }
     circuit?: { warframes: StockItem[]; weapons: StockItem[] }
     arbitration?: { node: string; type: string; enemy: string; expiry: string }
     fissures: WorldFissure[]
@@ -594,6 +612,7 @@ declare global {
       getMasteryCatalog: () => Promise<MasteryCatalog>
       getStarchartData: () => Promise<StarchartData | null>
       getMasteryIcons: () => Promise<Record<number, string>>
+      getItemIcons: (uniqueNames: string[]) => Promise<Record<string, string | undefined>>
       getInventoryMeta: () => Promise<InventoryMeta>
       getModDetail: (uniqueName: string) => Promise<ModDetail | null>
       getResourceCatalog: () => Promise<ResourceMeta[]>
@@ -637,6 +656,8 @@ declare global {
       onArbiShow: (cb: () => void) => () => void
       onArbiState: (cb: (s: ArbiState) => void) => () => void
       onArbiRuns: (cb: () => void) => () => void
+      getArchimedeaRuns: () => Promise<ArchimedeaLogRun[]>
+      onArchimedeaRuns: (cb: (runs: ArchimedeaLogRun[]) => void) => () => void
       onTradesChanged: (cb: () => void) => () => void
       onTradeTracked: (cb: (n: { title: string; body: string }) => void) => () => void
       onOverlayState: (cb: (s: OverlayState) => void) => () => void

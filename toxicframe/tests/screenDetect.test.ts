@@ -55,6 +55,14 @@ test('rects scale with width and menu scale', () => {
   assert.equal(sampleRects(2560, 1440, 100).eqText.x, Math.round((a.eqText.x * 100) / 85))
 })
 
+test('riven opened from chat, as the live capture sees it (brighter and bluer than F6 shots)', () => {
+  // recorded live 2026-12-08, Vitruvian; the F6 shot of the same screen has 37,38,47
+  assert.equal(
+    detect({ cardL: [44, 45, 61], cardR: [44, 44, 61], cardBar: [42, 40, 51] }, {}),
+    'rivenChat'
+  )
+})
+
 test('riven button with the mouse over it (pink glowing tips) is still the riven screen', () => {
   // recorded live: the tips glow while the cursor is on Cycle/Confirm
   for (const [l, r] of [

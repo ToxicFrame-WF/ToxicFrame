@@ -89,6 +89,16 @@ export interface RewardEntry {
   icons?: Record<string, string> // reward name -> picture
   expiry?: string
 }
+export interface DarvoDeal {
+  name: string
+  image?: string
+  originalPrice: number
+  salePrice: number
+  discount: number // percent off
+  total: number
+  sold: number
+  expiry: string
+}
 export interface WorldState {
   rewardEntries: RewardEntry[]
   cetus?: Cycle
@@ -106,6 +116,7 @@ export interface WorldState {
   sortieExpiry?: string
   archonBoss?: 'Amar' | 'Nira' | 'Boreal'
   prime?: { active: boolean; expiry: string; items: StockItem[] } // Prime Resurgence
+  darvo?: DarvoDeal // Darvo's daily deal
   circuit?: { warframes: StockItem[]; weapons: StockItem[] } // this week's Circuit rewards
   fissures: Fissure[]
   incursions?: { nodes: string[]; types?: string[]; expiry: string } // today's Steel Path incursions
@@ -286,6 +297,24 @@ function stock(L: Lookups, manifest: any[] | undefined): StockItem[] {
   })
 }
 
+// Darvo's deal from the world state's DailyDeals; unset fields come out as 0 / missing.
+export function parseDarvo(ws: any, L: Lookups, now = Date.now()): DarvoDeal | undefined {
+  const d = (ws.DailyDeals ?? []).find((x: any) => live(x, now))
+  if (!d?.StoreItem) return undefined
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  const name = L.itemName(String(d.StoreItem))
+  return {
+    name,
+    image: L.itemImage(name, d.StoreItem),
+    originalPrice: num(d.OriginalPrice),
+    salePrice: num(d.SalePrice),
+    discount: num(d.Discount),
+    total: num(d.AmountTotal),
+    sold: num(d.AmountSold),
+    expiry: date(d.Expiry) ?? ''
+  }
+}
+
 // DE's raw worldState.php JSON -> what the screens show.
 export function buildWorldState(ws: any, N: Names, L: Lookups, now = Date.now()): WorldState {
   const node = (id: string): string => N.nodes[id]?.value ?? HUBS[id] ?? id
@@ -381,6 +410,7 @@ export function buildWorldState(ws: any, N: Names, L: Lookups, now = Date.now())
           items: stock(L, vault.Manifest)
         }
       : undefined,
+    darvo: parseDarvo(ws, L, now),
     circuit: circuit
       ? { warframes: choices('EXC_NORMAL'), weapons: choices('EXC_HARD').map(incarnon) }
       : undefined,

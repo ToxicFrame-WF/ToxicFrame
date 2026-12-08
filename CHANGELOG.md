@@ -2,6 +2,43 @@
 
 What changed in each ToxicFrame release, newest first. Full notes and downloads: [Releases](https://github.com/ToxicFrame-WF/ToxicFrame/releases).
 
+## [1.0.4] - 2026-12-08
+
+The overlay now works with every UI theme, including Vitruvian, the game's default. Plus Darvo's daily deal on Timers, bulk actions for your orders, mods and arcanes split by rank, and a Flip finder that only shows flips you can actually make.
+
+### Added
+- **Timers:**
+  - Darvo's daily deal, with the original price, stock left and the warframe.market price in its hover card.
+  - Settings › General › Timers cards: hide any Timers card you don't use.
+- **My orders:** Bulk actions: make all visible, make all invisible, or delete all of the orders your filters show.
+- **Profile:** Forma, Reactor, Catalyst and Exilus tiles in the header, with blueprints in the hover card.
+- **Rivens › Stash:** sort by Required MR, Rerolls or Stat perfectness (how good each stat's roll is within its range, also shown on the card).
+- **Data export:** Stats CSV with your trades and balance history, ready for a spreadsheet.
+- **Weekly:** Deep and Temporal Archimedea tick themselves when the game log shows a finished run.
+- **New items:** veiled rivens show their picture and how many you have.
+
+### Changed
+- **Market activity › Flip finder:** your buy order is now priced from this week's real low-end sales, not from lowball buy orders that never fill. Items whose buyers all bid far below the market are skipped. Columns are now "Your buy order" and "Your listing". Live deal alerts use the same prices.
+- **Inventory:** mods and arcanes get one card per rank, each with its own count, slotted copies and price.
+- **Foundry:** Noise has its own cell in weapon stats.
+- **My orders / My contracts:** the Bulk actions button matches the Filters button.
+
+### Fixed
+- **Overlay:**
+  - Works with every UI theme. Before, the relic, Void Relics and riven panels only opened with the Stalker theme. Checked with Stalker, Vitruvian and High Contrast.
+  - Rivens opened from chat are recognised again on HDR monitors.
+- **Auto-track:** selling or buying a ranked mod now closes your matching order. Ranked mods tracked by older versions show under their plain name in Stats.
+- **Weekly:** Netracell runs no longer tick Deep Archimedea by themselves.
+- **Window:** ToxicFrame opens maximized on the monitor you last used it on, not always on the main monitor.
+
+### Known issues
+- **Flip finder:** after updating, the list fills in again over about 15 minutes while the app rescans the market.
+- **Overlay:**
+  - Screen detection was measured at 2560×1440 with the game's Menu Scale at 85. At other resolutions or menu scales, panels may not show or may show at the wrong time. If that happens to you, please report your resolution and menu scale.
+  - A reward name whose first line sits over a bright item picture can lose that line, and that card then shows no price.
+  - With the High Contrast theme, the riven cycle cost can be misread, so the riven planner may show the wrong Kuva cost.
+- **Auto-track:** a trade shows up once Warframe writes it to its log, which can take up to about a minute.
+
 ## [1.0.3] - 2026-12-08
 
 The in-game overlay is rebuilt: you can click, drag and resize its panels, and it shows within about a second. Plus alerts for fissures and world cycles, with live countdowns on Discord.

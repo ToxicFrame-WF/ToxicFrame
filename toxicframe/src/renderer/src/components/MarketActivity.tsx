@@ -28,7 +28,7 @@ const TABS = [
     label: 'Flip finder',
     icon: '⇄',
     about:
-      'Place a buy order just above the best online buyer, resell just under the cheapest online seller (never above this week’s median unless a buyer pays more). Items selling 3+ a day.'
+      'Buy order at the low end of this week’s real sales (it has to be filled first), then list just under the cheapest online seller, never above the week’s median unless a buyer pays more. Items selling 3+ a day.'
   },
   {
     id: 'movers',
@@ -263,7 +263,7 @@ export function MarketActivity(): React.JSX.Element {
     tab === 'sets'
       ? ['Parts cost', 'Set sells for', 'Profit', 'Sales / day']
       : tab === 'flips'
-        ? ['Buy at', 'Sell at', 'Margin', 'Sales / day']
+        ? ['Your buy order', 'Your listing', 'Margin', 'Sales / day']
         : tab === 'movers'
           ? ['90-day price', 'This week', 'Change', 'Sales / day']
           : ['Price', 'Sales / day', 'Plat / day', '']

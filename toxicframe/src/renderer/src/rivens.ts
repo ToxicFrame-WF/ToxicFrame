@@ -305,3 +305,12 @@ export interface RivenCard {
   negatives: string[] // sheet: acceptable negatives
   find?: { slug: string; pos: string[]; neg?: string } // warframe.market slugs, for Find similar
 }
+
+// Average roll position of all stats in their ±10% range, 0–100. The negative stat counts
+// inverted (smallest penalty = 100). Undefined without roll data.
+export function perfectness(r: Pick<Riven, 'buffRolls' | 'curseRolls'>): number | undefined {
+  const max = 2 ** 30
+  const q = [...r.buffRolls.map((v) => v / max), ...r.curseRolls.map((v) => 1 - v / max)]
+  if (!q.length) return undefined
+  return (q.reduce((s, v) => s + v, 0) / q.length) * 100
+}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import NcCard from './NcCard'
 import { createPortal } from 'react-dom'
 import { toAlecaFrame } from '../afExport'
+import { balanceCsv, tradesCsv } from '../statsCsv'
 
 // Stats > "Data export & API": export stats + trades in AlecaFrame's JSON layout, or import one
 // AlecaFrame export (days fill gaps in Stats, trades go to Trading > Analytics).
@@ -27,6 +28,31 @@ export default function DataExport(): React.JSX.Element {
     link.click()
     URL.revokeObjectURL(url)
     setMessage(`Exported ${trades.length} trades and ${Object.keys(history.days).length} days.`)
+  }
+
+  const saveCsv = (csv: string, file: string): void => {
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const exportTradesCsv = async (): Promise<void> => {
+    const [trades, meta] = await Promise.all([window.api.getTrades(), window.api.getItemMeta()])
+    const names = new Map(Object.values(meta).map((e) => [e.id, e.name]))
+    saveCsv(
+      tradesCsv(trades, (id) => names.get(id)),
+      'toxicframeTrades.csv'
+    )
+    setMessage(`Exported ${trades.length} trades.`)
+  }
+
+  const exportBalanceCsv = async (): Promise<void> => {
+    const history = await window.api.getStatsHistory()
+    saveCsv(balanceCsv(history.days), 'toxicframeBalanceHistory.csv')
+    setMessage(`Exported ${Object.keys(history.days).length} days.`)
   }
 
   const importJson = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -77,6 +103,12 @@ export default function DataExport(): React.JSX.Element {
             <div>
               <button onClick={exportJson} className={item}>
                 Export data as JSON
+              </button>
+              <button onClick={exportTradesCsv} className={item}>
+                Export trades as CSV
+              </button>
+              <button onClick={exportBalanceCsv} className={item}>
+                Export balance history as CSV
               </button>
               <button onClick={() => fileRef.current?.click()} className={item}>
                 Import data (ToxicFrame or AlecaFrame)

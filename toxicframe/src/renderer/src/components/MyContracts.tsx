@@ -34,6 +34,9 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['id']
 type Sort = 'name' | 'price-high' | 'price-low' | 'weapon'
+// same look as FiltersButton in the same row
+const toolBtn =
+  'nc-quiet flex items-center gap-2 border px-3 py-2 text-sm font-bold !normal-case !tracking-normal hover:border-cyan-300 disabled:opacity-50'
 const btn =
   'rounded-lg border border-slate-600 bg-slate-900/60 px-3 py-1.5 text-sm font-medium text-slate-200'
 
@@ -478,13 +481,13 @@ export default function MyContracts({
               setBulkOpen(!bulkOpen)
             }}
             disabled={!!bulkBusy}
-            className={`${btn} hover:bg-slate-800 disabled:opacity-50 ${bulkOpen ? 'border-violet-400' : ''}`}
+            className={`${toolBtn} ${bulkOpen ? 'border-cyan-300 bg-cyan-400/10' : 'border-cyan-400/60 bg-black/40'}`}
           >
             ☰ Bulk actions
           </button>
           <button
             onClick={() => setListing(true)}
-            className={`${btn} border-violet-400/50 hover:bg-slate-800`}
+            className={`${toolBtn} border-cyan-400/60 bg-black/40`}
           >
             + List a Riven
           </button>
@@ -542,7 +545,7 @@ export default function MyContracts({
               </section>,
               document.querySelector('main') ?? document.body
             )}
-          <SearchBox value={query} onChange={setQuery} className="w-52 !py-1.5" />
+          <SearchBox value={query} onChange={setQuery} className="w-52" />
           <SortControl
             reverse={sortReverse}
             onReverse={setSortReverse}

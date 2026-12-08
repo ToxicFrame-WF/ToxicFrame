@@ -57,3 +57,13 @@ test('daily medians: one price per day with sales, ranked mods and other variant
   )
   assert.deepEqual(h, { [new Date(AT - 3 * DAY).toISOString().slice(0, 10)]: 12 })
 })
+
+test('low7: median of daily lowest sale prices, needs 3 days, any row order', () => {
+  const d = (ago: number, min: number): Row & { min_price: number } => ({
+    ...day(ago, 2, 50),
+    min_price: min
+  })
+  // unsorted; the 9-day-old row is outside the week
+  assert.equal(summarize(closed([d(5, 40), d(1, 60), d(9, 1), d(3, 50), d(2, 44)]), AT).low7, 47)
+  assert.equal(summarize(closed([d(1, 40), d(2, 50)]), AT).low7, null)
+})

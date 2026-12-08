@@ -11,6 +11,8 @@ import { timeLeft, useArbitrations, useNow, useWorldState } from '../hooks/useWo
 import { usePlanetIcons } from '../hooks/usePlanetIcons'
 import { useItemMeta } from '../hooks/useItemMeta'
 import { AlertSettings, updateSettings, useSettings } from '../settings'
+import PlatIcon from './PlatIcon'
+import { requestPrices, useOwnPrices } from '../hooks/priceStore'
 import Pic from './Pic'
 import DucatIcon from './DucatIcon'
 import wfmLogo from '../assets/wfm-logo.png'
@@ -478,8 +480,22 @@ function TopIcon({
 }
 
 function TopCards({ ws, now }: { ws: WorldState; now: number }): React.JSX.Element {
-  const { prime, baro, circuit } = ws
+  const { prime, baro, circuit, darvo } = ws
   const icons = usePlanetIcons()
+  const hidden = useSettings().timersHidden
+  const show = (id: string): boolean => !hidden.includes(id)
+  // Darvo's item on warframe.market: its slug is found by name; no slug, no price line
+  const meta = useItemMeta()
+  const darvoName = darvo?.name
+  const darvoSlug = useMemo(
+    () => (darvoName ? Object.keys(meta).find((s) => meta[s].name === darvoName) : undefined),
+    [meta, darvoName]
+  )
+  const getPrice = useOwnPrices(darvoSlug ? [darvoSlug] : [])
+  useEffect(() => {
+    if (darvoSlug) requestPrices([darvoSlug])
+  }, [darvoSlug])
+  const darvoMarket = darvoSlug ? getPrice(darvoSlug) : undefined
   const baroHere = Boolean(baro?.active && new Date(baro.expiry).getTime() > now)
 
   const primePopup = (
@@ -547,6 +563,35 @@ function TopCards({ ws, now }: { ws: WorldState; now: number }): React.JSX.Eleme
     </>
   )
 
+  const darvoPopup = darvo && (
+    <>
+      <PopupTitle title="Darvo's daily deal" right={`Ends in ${timeLeft(darvo.expiry, now)}`} />
+      <div className="mb-1 text-sm font-semibold">{darvo.name}</div>
+      <div className="flex items-center justify-between py-1 text-sm">
+        <span className="text-slate-300">Original price</span>
+        <span className="flex items-center gap-1 font-bold">
+          {darvo.originalPrice.toLocaleString()}
+          <PlatIcon size={12} />
+        </span>
+      </div>
+      <div className="flex items-center justify-between py-1 text-sm">
+        <span className="text-slate-300">Left</span>
+        <span className="font-bold">
+          {Math.max(0, darvo.total - darvo.sold)} of {darvo.total}
+        </span>
+      </div>
+      {darvoMarket && darvoMarket !== 'error' && darvoMarket.price !== null && (
+        <div className="flex items-center justify-between py-1 text-sm">
+          <span className="text-slate-300">warframe.market</span>
+          <span className="flex items-center gap-1 font-bold">
+            {darvoMarket.price}
+            <PlatIcon size={12} />
+          </span>
+        </div>
+      )}
+    </>
+  )
+
   const resetsPopup = (
     <>
       <PopupTitle title="Resets & Sortie" />
@@ -583,94 +628,126 @@ function TopCards({ ws, now }: { ws: WorldState; now: number }): React.JSX.Eleme
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
-        <PanelPopup popup={primePopup} className="h-full">
-          <div className={`${compact} flex h-full items-center gap-2`}>
-            <TopIcon
-              src={icons.aya}
-              fallback={
-                <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden>
-                  <path d="M16 3c4 6 9 10 9 16a9 9 0 0 1-18 0c0-6 5-10 9-16z" fill="#3b82f6" />
-                  <path
-                    d="M12 20a5 5 0 0 0 4 4"
-                    stroke="#bfdbfe"
-                    strokeWidth="2"
-                    fill="none"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              }
-            />
-            <div>
-              <div className="whitespace-nowrap text-sm font-semibold leading-tight">
-                Prime Resurgence
-              </div>
-              <div className="mt-0.5 whitespace-nowrap text-sm leading-tight text-slate-300">
-                {prime ? `Rotation, ${timeLeft(prime.expiry, now)}` : 'No data'}
-              </div>
-            </div>
-          </div>
-        </PanelPopup>
-        <PanelPopup popup={baroPopup} className="h-full">
-          <div className={`${compact} flex h-full items-center gap-2`}>
-            <TopIcon
-              src={icons.ducats}
-              fallback={
-                <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden>
-                  <circle cx="16" cy="16" r="12" fill="none" stroke="#d4a64a" strokeWidth="2.5" />
-                  <path
-                    d="M10 22V12l6 6 6-6v10"
-                    stroke="#d4a64a"
-                    strokeWidth="2.5"
-                    fill="none"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              }
-            />
-            <div>
-              <div className="whitespace-nowrap text-sm font-semibold leading-tight">
-                Baro Ki&apos;Teer
-              </div>
-              <div className="mt-0.5 whitespace-nowrap text-sm leading-tight text-slate-300">
-                {baro
-                  ? baroHere
-                    ? `Here, leaves in ${timeLeft(baro.expiry, now)}`
-                    : `Arrives in ${timeLeft(baro.activation, now)}`
-                  : 'No data'}
+      <div className="grid grid-cols-2 gap-3 empty:hidden [&>*:only-child]:col-span-2">
+        {show('prime') && (
+          <PanelPopup popup={primePopup} className="h-full">
+            <div className={`${compact} flex h-full items-center gap-2`}>
+              <TopIcon
+                src={icons.aya}
+                fallback={
+                  <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden>
+                    <path d="M16 3c4 6 9 10 9 16a9 9 0 0 1-18 0c0-6 5-10 9-16z" fill="#3b82f6" />
+                    <path
+                      d="M12 20a5 5 0 0 0 4 4"
+                      stroke="#bfdbfe"
+                      strokeWidth="2"
+                      fill="none"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                }
+              />
+              <div>
+                <div className="whitespace-nowrap text-sm font-semibold leading-tight">
+                  Prime Resurgence
+                </div>
+                <div className="mt-0.5 whitespace-nowrap text-sm leading-tight text-slate-300">
+                  {prime ? `Rotation, ${timeLeft(prime.expiry, now)}` : 'No data'}
+                </div>
               </div>
             </div>
-          </div>
-        </PanelPopup>
+          </PanelPopup>
+        )}
+        {show('baro') && (
+          <PanelPopup popup={baroPopup} className="h-full">
+            <div className={`${compact} flex h-full items-center gap-2`}>
+              <TopIcon
+                src={icons.ducats}
+                fallback={
+                  <svg viewBox="0 0 32 32" className="h-6 w-6 shrink-0" aria-hidden>
+                    <circle cx="16" cy="16" r="12" fill="none" stroke="#d4a64a" strokeWidth="2.5" />
+                    <path
+                      d="M10 22V12l6 6 6-6v10"
+                      stroke="#d4a64a"
+                      strokeWidth="2.5"
+                      fill="none"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                }
+              />
+              <div>
+                <div className="whitespace-nowrap text-sm font-semibold leading-tight">
+                  Baro Ki&apos;Teer
+                </div>
+                <div className="mt-0.5 whitespace-nowrap text-sm leading-tight text-slate-300">
+                  {baro
+                    ? baroHere
+                      ? `Here, leaves in ${timeLeft(baro.expiry, now)}`
+                      : `Arrives in ${timeLeft(baro.activation, now)}`
+                    : 'No data'}
+                </div>
+              </div>
+            </div>
+          </PanelPopup>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <PanelPopup popup={resetsPopup}>
-          <div className={`${compact} flex items-center gap-2 text-sm font-semibold`}>
-            <span aria-hidden>
-              <Icon name="clock" />
-            </span>{' '}
-            Resets
-            <span className="ml-auto text-xs font-normal text-slate-300">
-              {/* daily reset is at 00:00 UTC */}
-              {timeLeft(
-                new Date(Math.ceil((now + 1) / 86_400_000) * 86_400_000).toISOString(),
-                now
-              )}
-            </span>
-          </div>
-        </PanelPopup>
-        <PanelPopup popup={circuitPopup}>
-          <div className={`${compact} flex items-center justify-between text-sm font-semibold`}>
-            The Circuit
-            <span className="flex gap-1">
-              {(circuit?.warframes ?? []).slice(0, 3).map((w, i) => (
-                <Pic key={i} src={w.image} size={22} round />
-              ))}
-            </span>
-          </div>
-        </PanelPopup>
+      <div className="grid grid-cols-2 gap-3 empty:hidden [&>*:only-child]:col-span-2">
+        {show('resets') && (
+          <PanelPopup popup={resetsPopup}>
+            <div className={`${compact} flex items-center gap-2 text-sm font-semibold`}>
+              <span aria-hidden>
+                <Icon name="clock" />
+              </span>{' '}
+              Resets
+              <span className="ml-auto text-xs font-normal text-slate-300">
+                {/* daily reset is at 00:00 UTC */}
+                {timeLeft(
+                  new Date(Math.ceil((now + 1) / 86_400_000) * 86_400_000).toISOString(),
+                  now
+                )}
+              </span>
+            </div>
+          </PanelPopup>
+        )}
+        {show('circuit') && (
+          <PanelPopup popup={circuitPopup}>
+            <div className={`${compact} flex items-center justify-between text-sm font-semibold`}>
+              The Circuit
+              <span className="flex gap-1">
+                {(circuit?.warframes ?? []).slice(0, 3).map((w, i) => (
+                  <Pic key={i} src={w.image} size={22} round />
+                ))}
+              </span>
+            </div>
+          </PanelPopup>
+        )}
       </div>
+
+      {show('darvo') && (
+        <PanelPopup popup={darvoPopup}>
+          <div className={`${compact} flex items-center gap-2`}>
+            <Pic src={darvo?.image} size={28} letter={darvo?.name[0]} />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold leading-tight">
+                {darvo ? darvo.name : "Darvo's daily deal"}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-sm leading-tight text-slate-300">
+                {darvo ? (
+                  <>
+                    {darvo.salePrice.toLocaleString()}
+                    <PlatIcon size={12} />
+                    {` (-${darvo.discount}%), ${timeLeft(darvo.expiry, now)}`}
+                  </>
+                ) : (
+                  'No data'
+                )}
+              </div>
+            </div>
+          </div>
+        </PanelPopup>
+      )}
     </>
   )
 }
@@ -936,54 +1013,57 @@ function TimersTab({
   const mood = ws.duviri?.state.toLowerCase() ?? ''
   const next = DUVIRI[(DUVIRI.indexOf(mood) + 1) % DUVIRI.length]
   const cycleAlertsOn = useSettings().cycleAlerts.picks.length > 0
+  const hidden = useSettings().timersHidden
   return (
     <div className="space-y-3">
       <TopCards ws={ws} now={now} />
 
-      <div className={`${card} space-y-3`}>
-        <div className="flex items-center justify-between">
-          <span className="font-semibold">World cycles</span>
-          <BellPopup title="World cycle reminders" on={cycleAlertsOn}>
-            <CycleAlertPicker />
-            <p className="mt-2 text-xs text-slate-400">
-              Notifies before the chosen state starts. Where it goes: Settings › Notifications.
-            </p>
-          </BellPopup>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <CycleCard title="Earth" sub="Cetus cycle" planet="earth" data={ws.cetus} now={now} />
-          <CycleCard title="Orb Vallis" sub="Venus" planet="venus" data={ws.vallis} now={now} />
-          <CycleCard title="Cambion" sub="Deimos" planet="deimos" data={ws.cambion} now={now} />
-          <CycleCard
-            title="Zariman"
-            sub="Faction control"
-            planet="zariman"
-            data={ws.zariman}
-            now={now}
-          />
-        </div>
-
-        <div className={`${card} flex items-center justify-between`}>
-          <div>
-            <div className="font-semibold">Duviri</div>
-            <div className="text-sm text-slate-300">
-              {ws.duviri ? (
-                <>
-                  <span className={`font-semibold ${STATE_COLOR[mood] ?? ''}`}>{cap(mood)}</span>,
-                  next <span className={STATE_COLOR[next] ?? ''}>{cap(next)}</span>
-                </>
-              ) : (
-                '—'
-              )}
-            </div>
+      {!hidden.includes('cycles') && (
+        <div className={`${card} space-y-3`}>
+          <div className="flex items-center justify-between">
+            <span className="font-semibold">World cycles</span>
+            <BellPopup title="World cycle reminders" on={cycleAlertsOn}>
+              <CycleAlertPicker />
+              <p className="mt-2 text-xs text-slate-400">
+                Notifies before the chosen state starts. Where it goes: Settings › Notifications.
+              </p>
+            </BellPopup>
           </div>
-          <span className="font-bold">{ws.duviri ? timeLeft(ws.duviri.expiry, now) : '—'}</span>
+          <div className="grid grid-cols-2 gap-3">
+            <CycleCard title="Earth" sub="Cetus cycle" planet="earth" data={ws.cetus} now={now} />
+            <CycleCard title="Orb Vallis" sub="Venus" planet="venus" data={ws.vallis} now={now} />
+            <CycleCard title="Cambion" sub="Deimos" planet="deimos" data={ws.cambion} now={now} />
+            <CycleCard
+              title="Zariman"
+              sub="Faction control"
+              planet="zariman"
+              data={ws.zariman}
+              now={now}
+            />
+          </div>
+
+          <div className={`${card} flex items-center justify-between`}>
+            <div>
+              <div className="font-semibold">Duviri</div>
+              <div className="text-sm text-slate-300">
+                {ws.duviri ? (
+                  <>
+                    <span className={`font-semibold ${STATE_COLOR[mood] ?? ''}`}>{cap(mood)}</span>,
+                    next <span className={STATE_COLOR[next] ?? ''}>{cap(next)}</span>
+                  </>
+                ) : (
+                  '—'
+                )}
+              </div>
+            </div>
+            <span className="font-bold">{ws.duviri ? timeLeft(ws.duviri.expiry, now) : '—'}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {!hideArbitrations && <ArbitrationCard now={now} />}
 
-      {ws.incursions && (
+      {ws.incursions && !hidden.includes('incursions') && (
         <div className={card}>
           <div className="mb-1 flex items-center justify-between">
             <span className="font-semibold">Steel Path incursions</span>
@@ -1000,7 +1080,7 @@ function TimersTab({
         </div>
       )}
 
-      {ws.archimedea?.map((a) => (
+      {(hidden.includes('archimedea') ? [] : (ws.archimedea ?? [])).map((a) => (
         <div key={a.kind} className={card}>
           <div className="mb-1 flex items-center justify-between">
             <span className="font-semibold">{a.kind}</span>
@@ -1091,7 +1171,7 @@ function TimersTab({
         </div>
       )}
 
-      <AlertsBox ws={ws} />
+      {!hidden.includes('alerts') && <AlertsBox ws={ws} />}
     </div>
   )
 }

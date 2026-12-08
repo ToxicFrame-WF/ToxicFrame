@@ -1221,7 +1221,8 @@ test('weekly: Lanthorns tick Deep, Pix Chips tick Temporal, Splicers count Icebi
   ]
   const start = weeklyCounts(misc(0, 4, 4))
   assert.deepEqual(autoDone(start, weeklyCounts(misc(1, 4, 4))), []) // one Netracell lanthorn
-  assert.deepEqual(autoDone(start, weeklyCounts(misc(3, 10, 6))), ['deep', 'temporal'])
+  assert.deepEqual(autoDone(start, weeklyCounts(misc(3, 10, 6))), ['temporal'])
+  assert.deepEqual(autoDone(start, weeklyCounts(misc(3, 10, 6)), true), ['deep', 'temporal'])
   assert.equal(icebindRuns(start, weeklyCounts(misc(0, 4, 6))), 2)
   assert.equal(icebindRuns(start, weeklyCounts(misc(0, 4, 12))), 3)
 })
@@ -1286,6 +1287,10 @@ test('weekly: Elite mode spends pulses at the unlock, ticks Deep only at 37', ()
   assert.equal(at28.netracellMax, 3)
   assert.equal(weekTicks({ ...base, tiers: { deep: 37 } }).ticked('deep'), true)
   assert.equal(weekTicks({ ...base, tiers: {}, both: true }).netracellMax, 1)
+  // a run EE.log saw finish ticks in Elite mode below 37 points
+  const logged = weekTicks({ ...base, tiers: { deep: 28 }, logged: new Set(['deep']) })
+  assert.equal(logged.ticked('deep'), true)
+  assert.equal(logged.ticked('temporal'), false)
   assert.equal(
     weekTicks({ ...base, elite: false, tiers: {}, auto: new Set(['deep']) }).ticked('deep'),
     true
@@ -1390,7 +1395,7 @@ test('market summary: relics use Intact only, never mixed with Radiant', () => {
 test('market tools: set deals, flips, movers, liquidity', () => {
   const st = {
     set: { vol7: 2, vol90: 2, med7: 100, med90: 100, low: 110 },
-    a: { vol7: 5, vol90: 5, med7: 30, med90: 15, low: 30, high: 10 },
+    a: { vol7: 5, vol90: 5, med7: 30, med90: 15, low7: 12, low: 30, high: 22 },
     // b's 5p listing is offline or a troll: the part is priced at its sales median
     b: { vol7: 1, vol90: 1, med7: 20, med90: 20, low: 5, high: 19 },
     // no sales this week: no price, so no deal
@@ -1398,10 +1403,10 @@ test('market tools: set deals, flips, movers, liquidity', () => {
   }
   assert.deepEqual(setDeals({ set: [{ slug: 'c', qty: 1 }] }, st), [])
   // a 500p troll listing on a 20p item: resale capped at the median sale
-  const troll = { vol7: 5, vol90: 5, med7: 20, med90: 20, low: 500, high: 10 }
+  const troll = { vol7: 5, vol90: 5, med7: 20, med90: 20, low7: 10, low: 500, high: 14 }
   assert.deepEqual(
     flips({ troll }).map((f) => [f.sell, f.margin]),
-    [[20, 9]]
+    [[20, 5]]
   )
   const d = setDeals(
     {
@@ -1415,8 +1420,16 @@ test('market tools: set deals, flips, movers, liquidity', () => {
   assert.deepEqual([d[0].partsCost, d[0].profit], [80, 20])
   assert.deepEqual(
     flips(st).map((f) => [f.slug, f.margin]),
-    [['a', 18]]
+    [['a', 6]]
   )
+  // Hespar: a 15p buyer on a ~62p item is a lowball; no low end: no flip; margin under 5: none
+  const hespar = { vol7: 9, vol90: 9, med7: 62, med90: 62, low7: 55, low: 65, high: 15 }
+  assert.deepEqual(flips({ hespar }), [])
+  assert.deepEqual(flips({ x: { ...hespar, high: 50, low7: undefined } }), [])
+  assert.deepEqual(flips({ x: { ...hespar, high: 56, low: 61 } }), [])
+  // buy order = max(low end, best buyer + 1)
+  assert.equal(flips({ x: { ...hespar, high: 50 } })[0].buy, 55)
+  assert.equal(flips({ x: { ...hespar, high: 55, low: 70 } })[0].buy, 56)
   assert.deepEqual(
     movers(st).map((m) => [m.slug, m.change]),
     [
@@ -1473,11 +1486,17 @@ test('live checks: in-game orders only, set and flip profit, gone when nobody se
   // the set sold for 40 this week: a 61p listing does not make it a 60p set
   assert.deepEqual(liveSet('set', parts, best, 40), { profit: 15, buy: 25, sell: 40 })
   assert.equal(liveSet('set', [...parts, { slug: 'c', qty: 1 }], best, 70).profit, null)
-  assert.deepEqual(liveFlip(b, 20), { profit: 1, buy: 10, sell: 11 })
+  assert.equal(liveFlip(b, 20).profit, null) // no low end: no flip
+  assert.equal(liveFlip({ low: 65, high: 15, sellers: 1 }, 62, 55).profit, null) // lowball buyer
+  assert.deepEqual(liveFlip({ low: 65, high: 50, sellers: 1 }, 62, 55), {
+    profit: 7,
+    buy: 55,
+    sell: 62
+  })
   // a lone 90p seller on a 32p item: resale capped at 32
-  assert.deepEqual(liveFlip({ low: 90, high: 20, sellers: 1 }, 32), {
-    profit: 11,
-    buy: 21,
+  assert.deepEqual(liveFlip({ low: 90, high: 25, sellers: 1 }, 32, 18), {
+    profit: 6,
+    buy: 26,
     sell: 32
   })
   // an online buyer paying over the median lifts the cap
@@ -2372,6 +2391,32 @@ test('weekly status: Endgame done from this week’s ticks only, hidden tasks ig
   )
 })
 
+import { addLogged } from '../src/renderer/src/weekly.ts'
+test('weekly: Archimedea runs from EE.log tick this week only', () => {
+  const week = '2026-12-07'
+  const at = Date.parse('2026-12-08T15:20:00Z')
+  const lastWeek = Date.parse('2026-12-06T15:20:00Z')
+  const saved = { week: '2026-11-30', ids: ['temporal'] }
+  const logged = addLogged(saved, week, [{ kind: 'temporal', at: lastWeek }])
+  assert.deepEqual(logged, { week, ids: [] })
+  const now = addLogged(logged, week, [{ kind: 'temporal', at }])
+  assert.deepEqual(now, { week, ids: ['temporal'] })
+  assert.equal(addLogged(now, week, [{ kind: 'temporal', at }]), now) // nothing new: same object
+  const base = {
+    week,
+    counts: null,
+    start: null,
+    ticks: { week, on: [], off: [] },
+    hidden: [],
+    custom: [],
+    bothArchimedeas: false,
+    eliteRewards: false
+  }
+  assert.equal(weekStatus({ ...base, logged: now }).ticked('temporal'), true)
+  assert.equal(weekStatus({ ...base, logged: saved }).ticked('temporal'), false)
+  assert.equal(weekStatus(base).ticked('temporal'), false)
+})
+
 // real OCR (2026-12-01): "Slash" next to its red icon did not read; the name gives it back
 test('riven card text: a lost label is found from the riven name', () => {
   const affix: Record<string, [string, string]> = {
@@ -2419,4 +2464,21 @@ test('netByDay puts trades on their own local day', () => {
   assert.equal(d4.trades, 2)
   assert.equal(days[days.length - 1].net, 127)
   assert.equal(days[days.length - 1].trades, 1)
+})
+
+import { advanceStart } from '../src/renderer/src/weekly.ts'
+test('weekly: Deep ticks only on a +3 Lanthorn jump between two reads', () => {
+  const c = (l: number): ReturnType<typeof weeklyCounts> => ({ ...weeklyCounts([]), lanthorns: l })
+  let s = advanceStart(null, 'w1', c(10))
+  assert.equal(s?.deepJump, undefined) // first read of the week is no jump
+  assert.equal(advanceStart(s, 'w1', c(10)), s) // same read twice changes nothing
+  s = advanceStart(advanceStart(advanceStart(s, 'w1', c(11)), 'w1', c(12)), 'w1', c(13))
+  assert.equal(s?.deepJump, false) // +1 +1 +1
+  const j = advanceStart(s, 'w1', c(16))
+  assert.equal(j?.deepJump, true)
+  assert.equal(advanceStart(j, 'w1', c(16))?.deepJump, true) // stays after a later read
+  assert.equal(advanceStart(j, 'w1', c(17))?.deepJump, true)
+  const old = { week: 'w1', counts: c(0) } // saved before "last" existed
+  assert.equal(advanceStart(old, 'w1', c(5))?.deepJump, false)
+  assert.equal(advanceStart(j, 'w2', c(20))?.deepJump, undefined) // new week resets
 })

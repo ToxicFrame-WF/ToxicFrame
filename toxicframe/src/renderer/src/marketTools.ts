@@ -6,6 +6,7 @@ export interface Stat {
   vol90: number
   med7: number
   med90: number
+  low7?: number | null
   low?: number
   high?: number
 }
@@ -38,9 +39,19 @@ export function setDeals(
   return out.sort((a, b) => b.profit - a.profit)
 }
 
+const LOWBALL = 0.7 // the best buyer must pay at least this share of the week's median sale
+// Your buy order: the low end of this week's real sales, or 1 above the best buyer if higher.
+// Undefined: no flip (no low end, or the best buyer is a lowball that never fills).
+const buyOrder = (
+  low7: number | null | undefined,
+  high: number,
+  med7: number
+): number | undefined =>
+  low7 == null || high < LOWBALL * med7 ? undefined : Math.max(Math.round(low7), high + 1)
+
 export interface Flip {
   slug: string
-  buy: number // place a buy order 1 above the best one
+  buy: number // your buy order: the week's low end, or 1 above the best buyer if higher
   sell: number // list 1 below the lowest seller, never above this week's median sale
   margin: number
   vol7: number
@@ -52,7 +63,8 @@ export function flips(st: Stats, minVol = 3, minMargin = 5): Flip[] {
   const out: Flip[] = []
   for (const [slug, s] of Object.entries(st)) {
     if (s.low == null || s.high == null || s.vol7 < minVol || !s.med7) continue
-    const buy = s.high + 1
+    const buy = buyOrder(s.low7, s.high, s.med7)
+    if (buy == null) continue
     const sell = Math.min(s.low - 1, Math.round(s.med7))
     if (sell - buy < minMargin) continue
     out.push({ slug, buy, sell, margin: sell - buy, vol7: s.vol7 })
@@ -180,11 +192,12 @@ export function liveSet(
   const sell = resale(best[set], setMed7)
   return sell == null ? { profit: null, buy, sell: 0 } : { profit: sell - buy, buy, sell }
 }
-// Flip, live: buy order 1 above the best online buyer, resell at the resale price.
-export function liveFlip(b: Best | undefined, med7: number): Live {
+// Flip, live: your buy order (see buyOrder), resold at the resale price.
+export function liveFlip(b: Best | undefined, med7: number, low7?: number | null): Live {
   const sell = resale(b, med7)
-  if (b?.high == null || sell == null) return { profit: null, buy: 0, sell: 0 }
-  return { profit: sell - (b.high + 1), buy: b.high + 1, sell }
+  const buy = b?.high == null ? undefined : buyOrder(low7, b.high, med7)
+  if (buy == null || sell == null) return { profit: null, buy: 0, sell: 0 }
+  return { profit: sell - buy, buy, sell }
 }
 
 // A live price is only "live" while it is younger than this (the main process re-checks

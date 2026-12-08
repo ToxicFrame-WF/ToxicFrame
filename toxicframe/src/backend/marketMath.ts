@@ -4,6 +4,7 @@ export interface MarketStat {
   vol90: number // sales per day, last 90 days
   med7: number // volume-weighted median sale price, last 7 days
   med90: number
+  low7?: number | null // median of the daily lowest sale prices, last 7 days; null: under 3 days with sales; missing: saved before 1.0.4
   low?: number // lowest sell order in the latest hour (online or not)
   high?: number // highest buy order in the latest hour
   at: number // when fetched
@@ -12,6 +13,7 @@ interface Closed {
   datetime: string // the day (closed) or hour (live) the row covers
   volume: number
   median: number
+  min_price?: number // the day's lowest sale
   mod_rank?: number
   subtype?: string // relic refinement (intact, radiant...) and other item variants
 }
@@ -56,6 +58,18 @@ export function dailyMedians(p: StatsPayload): Record<string, number> {
   return out
 }
 
+const LOW_DAYS = 3
+// Rows come in any order (picked by date); days without min_price don't count.
+function lowEnd(week: Closed[]): number | undefined {
+  const mins = week
+    .filter((x) => x.volume > 0 && x.min_price != null)
+    .map((x) => x.min_price!)
+    .sort((a, b) => a - b)
+  if (mins.length < LOW_DAYS) return undefined
+  const m = mins.length >> 1
+  return mins.length % 2 ? mins[m] : (mins[m - 1] + mins[m]) / 2
+}
+
 export function summarize(p: StatsPayload, at: number): MarketStat {
   const [days, live] = oneVariant(
     unranked(p.statistics_closed?.['90days'] ?? []), // one row per day (and variant) with sales
@@ -73,6 +87,7 @@ export function summarize(p: StatsPayload, at: number): MarketStat {
     vol90: volume(days) / 90,
     med7: median(week),
     med90: median(days),
+    low7: lowEnd(week) ?? null,
     low: latest('sell')?.min_price,
     high: latest('buy')?.max_price,
     at

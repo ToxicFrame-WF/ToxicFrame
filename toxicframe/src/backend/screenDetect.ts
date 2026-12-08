@@ -1,6 +1,8 @@
 // Which Warframe menu screen is up, from a handful of mean colours (no title OCR). Pure: the
 // caller samples `sampleRects` from a game screenshot and passes the colours to `detect`.
 // Reference: 2560x1440, menu scale 85 (the owner's shots; fixtures in tests/fixtures/screens).
+// UI themes recolour the accents (Stalker red, Vitruvian gold, ...) and tint the dark boxes, but
+// keep the layout: cues are "an accent much brighter than the dark box beside it", in any hue.
 // Sizes scale like rewardGeometry: W/2560 * menuScale/85. Picker and rewards parts are anchored
 // top-left (like the name boxes), riven parts to the screen centre.
 export type Screen = 'picker' | 'rewards' | 'rivenChat' | 'rivenCycle' | 'none'
@@ -59,27 +61,29 @@ export function sampleRects(w: number, h: number, menuScale: number): Record<str
 }
 
 type Colors = Record<string, Rgb | undefined>
-const dark = (c: Rgb | undefined, max: number): boolean => !!c && Math.max(...c) <= max
-const red = (c: Rgb | undefined, minR: number): boolean =>
-  !!c && c[0] >= minR && c[1] <= 45 && c[2] <= 60
-// neutral grey: channels within `spread` of each other and between lo and hi
-const grey = (c: Rgb | undefined, lo: number, hi: number, spread: number): boolean =>
-  !!c && Math.min(...c) >= lo && Math.max(...c) <= hi && Math.max(...c) - Math.min(...c) <= spread
+const hi = (c: Rgb): number => Math.max(...c)
+// perceived brightness: a High Contrast panel (33,46,72) is dark though its blue is not low
+const lum = (c: Rgb): number => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+const dark = (c: Rgb | undefined, max: number): boolean => !!c && lum(c) <= max
+// accent line or text: at least `minHi` bright and `by` brighter than the dark box beside it, by
+// the strongest channel (Stalker's red accents are dark by perceived brightness)
+const accent = (c: Rgb | undefined, box: Rgb | undefined, by: number, minHi = 0): boolean =>
+  !!c && !!box && hi(c) >= minHi && hi(c) - hi(box) >= by
+// a theme's dark panel, any tint (Stalker grey, Vitruvian navy, High Contrast blue)
+const panel = (c: Rgb | undefined, lo: number, max: number): boolean =>
+  !!c && lum(c) >= lo && lum(c) <= max
 // slate card body (37,38,47): blue a little above red and green
 const slate = (c: Rgb | undefined): boolean =>
   !!c &&
   c[0] >= 28 &&
-  c[0] <= 50 &&
+  c[0] <= 56 &&
   Math.abs(c[0] - c[1]) <= 3 &&
   c[2] - c[0] >= 6 &&
-  c[2] - c[0] <= 16
-// riven button's diamond tip: red, or pink/bright red while the mouse is over the button
-// (246,122,150): red well above green and blue, with some blue (the tip is never pure red)
-const tip = (c: Rgb | undefined): boolean =>
-  !!c && c[0] >= 100 && c[0] - Math.max(c[1], c[2]) >= 70 && c[2] >= 25
-// the track is lighter in green than the scenery above it (red scenery has g about 20 to 35)
+  c[2] - c[0] <= 22
+// the track (coloured by rarity) stands out in green from the scenery above it: lighter over
+// dark scenery (red scenery has g about 20 to 35), darker over bright gold rooms
 const track = (t: Rgb | undefined, a: Rgb | undefined): boolean =>
-  !!t && !!a && t[1] >= 40 && t[1] - a[1] >= 15
+  !!t && !!a && t[1] >= 40 && Math.abs(t[1] - a[1]) >= 15
 
 /** `hint.logScreen` (from EE.log) only tips a screen that already has one pixel cue. */
 export function detect(
@@ -89,30 +93,30 @@ export function detect(
   const c = colors
   const count = (...b: boolean[]): number => b.filter(Boolean).length
 
-  const riven = count(
-    tip(c.rvTipL),
-    tip(c.rvTipR),
-    grey(c.rvInL, 12, 26, 4),
-    grey(c.rvInR, 12, 26, 4)
-  )
-  if (riven >= 3) return 'rivenCycle'
+  // riven button: both diamond tips (glowing while the mouse is over the button; one bright spot
+  // alone is a relic card on the picker) and dark inside
+  const tips = accent(c.rvTipL, c.rvInL, 80, 100) && accent(c.rvTipR, c.rvInR, 80, 100)
+  if (tips && count(panel(c.rvInL, 12, 50), panel(c.rvInR, 12, 50)) >= 1) return 'rivenCycle'
 
-  const chat = count(slate(c.cardL), slate(c.cardR), grey(c.cardBar, 18, 36, 6))
-  if (chat >= 2) return 'rivenChat'
+  const chat = count(slate(c.cardL), slate(c.cardR), panel(c.cardBar, 18, 45))
+  if (chat >= 3) return 'rivenChat'
 
-  const eqMid = dark(c.eqMid, 50)
+  // dark tints are common in any scene, so the picker needs its accents and the dark scrollbar
+  // together (one miss is allowed only while EE.log says the picker is up)
+  const eqMid = dark(c.eqMid, 80) // lighter while the mouse is over EQUIP FOR MISSION
+  const bar = panel(c.bar, 10, 50)
   const picker = count(
-    red(c.eqTip, 75) && c.eqTip![2] >= 24 && eqMid,
-    red(c.eqText, 60) && eqMid,
-    grey(c.bar, 12, 26, 3)
+    eqMid && accent(c.eqTip, c.eqMid, 30, 75),
+    eqMid && accent(c.eqText, c.eqMid, 30, 60),
+    bar
   )
-  if (picker >= 2) return 'picker'
-  if (red(c.ddTri, 115) && dark(c.ddIn, 45) && c.ddTri![0] - c.ddIn![0] >= 80) return 'picker'
+  if (picker >= 3) return 'picker'
+  if (bar && dark(c.ddIn, 60) && accent(c.ddTri, c.ddIn, 80, 115)) return 'picker'
 
   const rewards = count(track(c.trackL, c.aboveL), track(c.trackR, c.aboveR))
   if (rewards >= 2) return 'rewards'
 
-  if (hint.logScreen === 'picker' && picker >= 1) return 'picker'
+  if (hint.logScreen === 'picker' && picker >= 2) return 'picker'
   if (hint.logScreen === 'rewards' && rewards >= 1) return 'rewards'
   return 'none'
 }

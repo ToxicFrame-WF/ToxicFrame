@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as cache from '../apiCache'
 import { useInventory } from './useInventory'
+import { aggregateUpgrades, splitByRank, type UpgradeInstance } from './upgradeRanks'
 
 // Turns the raw inventory sections (from the helper) into display rows for the Inventory page,
 // joined with item metadata (names, images, rarity, market slug) from the main process.
@@ -37,6 +38,8 @@ export interface InventoryItems {
   relics: InvRow[]
   mods: InvRow[]
   arcanes: InvRow[]
+  modsByRank: InvRow[] // same mods, one row per rank (Inventory page only)
+  arcanesByRank: InvRow[]
   parts: InvRow[] // tradable build parts (All parts)
   misc: InvRow[] // fish, Ayatan treasures, scenes, Prisma weapons, ... (Misc tab)
 }
@@ -61,11 +64,6 @@ interface GearEntry {
   ItemType?: string
   Configs?: { Upgrades?: string[] }[]
 }
-interface UpgradeInstance {
-  ItemType?: string
-  ItemId?: { $oid?: string }
-  UpgradeFingerprint?: string
-}
 interface Stack {
   ItemType?: string
   ItemCount?: number
@@ -74,15 +72,6 @@ interface Stack {
 function arr<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : []
 }
-function fingerprintLvl(fp?: string): number {
-  if (!fp) return 0
-  try {
-    return Number((JSON.parse(fp) as { lvl?: number }).lvl) || 0
-  } catch {
-    return 0
-  }
-}
-
 export function useInventoryItems(): InventoryItems {
   const inv = useInventory()
   const [meta, setMeta] = useState<InventoryMeta | null>(null)
@@ -109,7 +98,16 @@ function derive(
 ): InventoryItems {
   const raw = data?.raw ?? {}
   if (!meta || !data)
-    return { ready: false, relics: [], mods: [], arcanes: [], parts: [], misc: [] }
+    return {
+      ready: false,
+      relics: [],
+      mods: [],
+      arcanes: [],
+      modsByRank: [],
+      arcanesByRank: [],
+      parts: [],
+      misc: []
+    }
 
   // which gear each mod instance (by oid) is slotted in
   const equippedBy = new Map<string, Set<string>>()
@@ -124,40 +122,16 @@ function derive(
   }
 
   // aggregate mods + arcanes from unranked stacks (RawUpgrades) and ranked instances (Upgrades)
-  type Agg = {
-    count: number
-    rank: number
-    equipped: Set<string>
-    inUse: number
-    byRank: Record<number, number>
-  }
-  const agg = new Map<string, Agg>()
-  const bump = (type: string): Agg => {
-    const a = agg.get(type) ?? { count: 0, rank: 0, equipped: new Set(), inUse: 0, byRank: {} }
-    agg.set(type, a)
-    return a
-  }
-  for (const s of arr<Stack>(raw.RawUpgrades))
-    if (s.ItemType) {
-      const a = bump(s.ItemType)
-      a.count += s.ItemCount ?? 1
-      a.byRank[0] = (a.byRank[0] ?? 0) + (s.ItemCount ?? 1) // unranked stacks
-    }
-  for (const u of arr<UpgradeInstance>(raw.Upgrades)) {
-    if (!u.ItemType) continue
-    const a = bump(u.ItemType)
-    a.count += 1
-    const lvl = fingerprintLvl(u.UpgradeFingerprint)
-    a.rank = Math.max(a.rank, lvl)
-    a.byRank[lvl] = (a.byRank[lvl] ?? 0) + 1
-    const oid = u.ItemId?.$oid
-    const gears = oid ? equippedBy.get(oid) : undefined
-    if (gears?.size) a.inUse += 1
-    for (const gear of gears ?? []) a.equipped.add(gear)
-  }
+  const agg = aggregateUpgrades(
+    arr<Stack>(raw.RawUpgrades),
+    arr<UpgradeInstance>(raw.Upgrades),
+    equippedBy
+  )
 
   const mods: InvRow[] = []
   const arcanes: InvRow[] = []
+  const modsByRank: InvRow[] = []
+  const arcanesByRank: InvRow[] = []
   for (const [type, a] of agg) {
     const m = meta[type]
     if (!m || (m.kind !== 'mod' && m.kind !== 'arcane')) continue
@@ -179,6 +153,16 @@ function derive(
       byRank: a.byRank
     }
     ;(m.kind === 'mod' ? mods : arcanes).push(row)
+    // Inventory page only: one row per rank
+    for (const r of splitByRank(type, a))
+      (m.kind === 'mod' ? modsByRank : arcanesByRank).push({
+        ...row,
+        key: r.key,
+        rank: r.rank,
+        count: r.count,
+        equippedCopies: r.inUse,
+        byRank: { [r.rank]: r.count }
+      })
   }
 
   // tradable parts from MiscItems
@@ -250,5 +234,5 @@ function derive(
     }
   })
 
-  return { ready: true, relics, mods, arcanes, parts, misc }
+  return { ready: true, relics, mods, arcanes, modsByRank, arcanesByRank, parts, misc }
 }

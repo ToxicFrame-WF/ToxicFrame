@@ -6,6 +6,8 @@ import { useSettings } from '../settings'
 import { usePlanetIcons } from '../hooks/usePlanetIcons'
 import PlatIcon from './PlatIcon'
 import DucatIcon from './DucatIcon'
+import Pic from './Pic'
+import { CRAFT_KEYS, craftCounts, craftUniqueName } from '../profileCounts'
 
 function num(v: unknown): number {
   return typeof v === 'number' ? v : 0
@@ -20,14 +22,19 @@ function compact(n: number): string {
 function Tile({
   icon,
   label,
-  value
+  value,
+  tip
 }: {
   icon: React.ReactNode
   label: string
   value: string
+  tip?: string
 }): React.JSX.Element {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/60 p-2.5">
+    <div
+      title={tip}
+      className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/60 p-2.5"
+    >
       <span className="flex h-7 w-7 items-center justify-center">{icon}</span>
       <div className="min-w-0">
         <div className="text-[11px] text-slate-400">{label}</div>
@@ -76,6 +83,38 @@ export default function ProfileWidget({
   }, [])
 
   const raw = inv.data?.raw ?? {}
+  const [craftIcons, setCraftIcons] = useState<Record<string, string | undefined>>({})
+  useEffect(() => {
+    void window.api.getItemIcons(CRAFT_KEYS.map(craftUniqueName)).then(setCraftIcons)
+  }, [])
+  const c = craftCounts(inv.data?.raw)
+  const img = (k: keyof typeof c): string | undefined => craftIcons[craftUniqueName(k)]
+  const craftTiles = [
+    {
+      label: 'Forma',
+      built: c.forma.built,
+      image: img('forma'),
+      tip: `Blueprints: ${c.forma.blueprints}`
+    },
+    {
+      label: 'Reactor',
+      built: c.reactor.built,
+      image: img('reactor'),
+      tip: `Blueprints: ${c.reactor.blueprints}`
+    },
+    {
+      label: 'Catalyst',
+      built: c.catalyst.built,
+      image: img('catalyst'),
+      tip: `Blueprints: ${c.catalyst.blueprints}`
+    },
+    {
+      label: 'Exilus',
+      built: c.exilusFrame.built + c.exilusWeapon.built,
+      image: img('exilusFrame'),
+      tip: `Warframe: ${c.exilusFrame.built} (blueprints ${c.exilusFrame.blueprints})\nWeapon: ${c.exilusWeapon.built} (blueprints ${c.exilusWeapon.blueprints})`
+    }
+  ]
   const rank = summary.rank
   const badge = rank != null ? badges[rank] : undefined
   const apiName = typeof raw.DisplayName === 'string' ? raw.DisplayName : ''
@@ -244,6 +283,15 @@ export default function ProfileWidget({
               label="Endo"
               value={compact(num(raw.FusionPoints))}
             />
+            {craftTiles.map((t) => (
+              <Tile
+                key={t.label}
+                label={t.label}
+                value={String(t.built)}
+                tip={t.tip}
+                icon={<Pic src={t.image} size={22} letter={t.label[0]} />}
+              />
+            ))}
           </div>
 
           <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-800/60 p-3">

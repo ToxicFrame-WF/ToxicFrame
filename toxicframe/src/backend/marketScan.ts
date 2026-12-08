@@ -18,7 +18,9 @@ const DEAD_VOL = 0.05 // sales per day over 90 days (about 5 in total)
 const BUSY_VOL = 5 // sales per day
 const SLOW_AGE = 3 * DAY
 const stale = (st: MarketStat | undefined, now: number): boolean =>
-  !st || now - st.at >= (st.vol90 < DEAD_VOL ? DEAD_AGE : st.vol90 < BUSY_VOL ? SLOW_AGE : STAT_AGE)
+  !st ||
+  now - st.at >= (st.vol90 < DEAD_VOL ? DEAD_AGE : st.vol90 < BUSY_VOL ? SLOW_AGE : STAT_AGE) ||
+  (st.vol7 >= 3 && st.low7 === undefined) // flip candidates saved before low7 existed: once
 const SET_AGE = 7 * DAY // set contents hardly change
 
 export interface SetPart {

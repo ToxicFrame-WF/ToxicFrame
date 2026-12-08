@@ -40,14 +40,14 @@ export const WEEKLY_TASKS: WeeklyTask[] = [
     label: 'Deep Archimedea',
     note: 'normal or Elite, 2 Search Pulses',
     group: 'Endgame',
-    auto: 'Ticks when you gain 3 or more Entrati Lanthorns (its 15-point reward)'
+    auto: 'Ticks when EE.log shows the last mission of a run finishing (the app has to run during it or start before the game is closed); otherwise when your Entrati Lanthorns rise by 3 or more in one inventory update (its 15-point reward)'
   },
   {
     id: 'temporal',
     label: 'Temporal Archimedea',
     note: 'normal or Elite, 2 Search Pulses',
     group: 'Endgame',
-    auto: 'Ticks when your Pix Chips go up (Elite reward)'
+    auto: 'Ticks when EE.log shows the last mission of a run finishing (the app has to run during it or start before the game is closed); otherwise when your Pix Chips go up (Elite reward)'
   },
   // a counter: how many runs the week's Search Pulses still allow (see netracellRuns)
   { id: 'netracells', label: 'Netracells', note: '1 Search Pulse each', group: 'Endgame', max: 5 },
@@ -136,11 +136,11 @@ export function weeklyCounts(misc: { ItemType?: string; ItemCount?: number }[]):
 
 // Only tasks whose reward can come from nowhere else tick themselves. Older saved
 // comparison points lack a field; those compare as 0 and only miss that week's auto tick.
-export function autoDone(start: WeeklyCounts, now: WeeklyCounts): string[] {
+export function autoDone(start: WeeklyCounts, now: WeeklyCounts, deepJump = false): string[] {
   const out: string[] = []
   if (now.slivers < (start.slivers ?? 0)) out.push('palladino')
   if (start.stock != null && now.stock > start.stock) out.push('kahl')
-  if (start.lanthorns != null && now.lanthorns - start.lanthorns >= 3) out.push('deep')
+  if (deepJump) out.push('deep') // sticky: set by advanceStart
   if (start.pixChips != null && now.pixChips > start.pixChips) out.push('temporal')
   return out
 }
@@ -243,18 +243,20 @@ export const FIXED_WARES: Record<string, Ware[]> = {
 
 // What the page shows as done, from the manual ticks (on/off), the inventory's auto ticks and the
 // Elite tiers. Netracell pulses count an Archimedea as run as soon as any sign of it shows, even
-// before it counts as done (Elite mode only ticks at 37 points, but the pulses went at the unlock).
+// before it counts as done (Elite mode ticks at 37 points or a run EE.log saw finish, but the
+// pulses went at the unlock).
 export function weekTicks(o: {
   on: Set<string>
   off: Set<string>
   auto: Set<string>
+  logged?: Set<string> // runs EE.log saw finish: done in Elite mode too, whatever the points
   tiers: Record<string, number> // Elite tier per Archimedea, 0 when not tracked or not seen
   elite: boolean // "Track Elite Archimedea rewards"
   both: boolean // "I run both Archimedeas every week"
 }): { ticked: (id: string) => boolean; autoTicks: (id: string) => boolean; netracellMax: number } {
   const arch = (id: string): boolean => id === 'deep' || id === 'temporal'
   const autoTicks = (id: string): boolean =>
-    o.elite && arch(id) ? (o.tiers[id] ?? 0) === 37 : o.auto.has(id)
+    o.elite && arch(id) ? (o.tiers[id] ?? 0) === 37 || !!o.logged?.has(id) : o.auto.has(id)
   const ticked = (id: string): boolean => o.on.has(id) || (autoTicks(id) && !o.off.has(id))
   const ran = (id: string): boolean => ticked(id) || o.auto.has(id) || (o.tiers[id] ?? 0) > 0
   return {
@@ -271,7 +273,45 @@ export interface WeeklyTicks {
   off: string[]
   runs?: Record<string, number> // counter tasks: runs done this week
 }
-export type WeeklyStart = { week: string; counts: WeeklyCounts } | null
+// last = the previous inventory read; deepJump = Lanthorns rose by 3+ between two reads (sticky).
+// Both are missing in older saved points.
+export type WeeklyStart = {
+  week: string
+  counts: WeeklyCounts
+  last?: WeeklyCounts
+  deepJump?: boolean
+} | null
+
+// The saved comparison point after a new inventory read. The week's first read only seeds it.
+export function advanceStart(start: WeeklyStart, week: string, counts: WeeklyCounts): WeeklyStart {
+  if (start?.week !== week) return { week, counts, last: counts }
+  const merged = Object.keys(counts).some((k) => !(k in start.counts))
+    ? { ...counts, ...start.counts }
+    : start.counts
+  const jump =
+    !!start.deepJump ||
+    (start.last?.lanthorns != null && counts.lanthorns - start.last.lanthorns >= 3)
+  if (
+    merged === start.counts &&
+    jump === !!start.deepJump &&
+    JSON.stringify(start.last) === JSON.stringify(counts)
+  )
+    return start
+  return { week, counts: merged, last: counts, deepJump: jump }
+}
+// Tasks EE.log showed done this week (Archimedea runs), saved so they survive a restart.
+export type WeeklyLogged = { week: string; ids: string[] }
+export function addLogged(
+  saved: WeeklyLogged,
+  week: string,
+  runs: { kind: string; at: number }[]
+): WeeklyLogged {
+  const ids = new Set(saved.week === week && Array.isArray(saved.ids) ? saved.ids : [])
+  const before = ids.size
+  for (const r of runs) if (weekKey(r.at) === week) ids.add(r.kind)
+  return saved.week === week && ids.size === before ? saved : { week, ids: [...ids] }
+}
+
 export interface WeekStatus {
   on: Set<string>
   off: Set<string>
@@ -295,6 +335,7 @@ export function weekStatus(s: {
   custom: { id: string; label: string }[]
   bothArchimedeas: boolean
   eliteRewards: boolean
+  logged?: WeeklyLogged
 }): WeekStatus {
   // the comparison point only counts when it is from this week
   const base = s.counts && s.start?.week === s.week ? s.start.counts : null
@@ -302,7 +343,10 @@ export function weekStatus(s: {
   // last week's ticks don't count
   const on = new Set(s.ticks.week === s.week ? s.ticks.on : [])
   const off = new Set(s.ticks.week === s.week ? s.ticks.off : [])
-  const auto = new Set(base && now ? autoDone(base, now) : [])
+  const logged = new Set(
+    s.logged?.week === s.week && Array.isArray(s.logged.ids) ? s.logged.ids : []
+  )
+  const auto = new Set([...(base && now ? autoDone(base, now, s.start?.deepJump) : []), ...logged])
   const tierOf = (id: string): number =>
     s.eliteRewards && (id === 'deep' || id === 'temporal') && base && now
       ? eliteTier(id, base, now)
@@ -311,6 +355,7 @@ export function weekStatus(s: {
     on,
     off,
     auto,
+    logged,
     tiers: { deep: tierOf('deep'), temporal: tierOf('temporal') },
     elite: s.eliteRewards,
     both: s.bothArchimedeas

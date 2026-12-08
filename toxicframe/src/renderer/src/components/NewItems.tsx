@@ -24,6 +24,7 @@ import * as cache from '../apiCache'
 import { parseRivens, rivenName, type Riven } from '../rivens'
 import { ownedWeapons, rivenView, weaponLookup } from '../rivenView'
 import { veiledSlug } from '../veiledRiven'
+import { useItemMeta } from '../hooks/useItemMeta'
 import GradeBadge from './GradeBadge'
 import NcCard from './NcCard'
 import Pic from './Pic'
@@ -39,7 +40,7 @@ const rivenRow = (
   isPrime: false,
   group
 })
-type VeiledRow = { type: string; slug?: string; count: number; extra: number }
+type VeiledRow = { type: string; slug?: string; image?: string; count: number; extra: number }
 
 // After a mission (each fresh inventory load), tradable items that gained copies show up in a
 // small "N new items found" toast (bottom left, stays until "Mark as seen"); "Review items"
@@ -94,6 +95,7 @@ export default function NewItems(): React.JSX.Element | null {
   }, [items])
   const misc = inv.data?.raw?.MiscItems
   const { unveiled, veiled } = useMemo(() => parseRivens(inv.data?.raw ?? {}), [inv.data])
+  const meta = useItemMeta() // veiled riven pictures: warframe.market's item icons
   const current = useMemo(() => {
     const owned = ownedCounts(misc)
     const res = resources.map((x) => [x.key, owned.get(x.key) ?? 0])
@@ -135,6 +137,7 @@ export default function NewItems(): React.JSX.Element | null {
     .map((v) => ({
       type: v.type,
       slug: veiledSlug(v.type),
+      image: meta[veiledSlug(v.type) ?? '']?.icon,
       count: v.count,
       extra: added[`riven:veiled:${v.type}`] ?? 0
     }))
@@ -381,6 +384,12 @@ function ReviewDialog({
                     key={v.type}
                     className="flex items-center gap-3 rounded-lg border border-slate-700 bg-slate-900/60 p-3"
                   >
+                    <span className="relative shrink-0">
+                      <Pic src={v.image} size={48} letter="R" />
+                      <span className="absolute -bottom-1 -right-1 rounded bg-slate-950 px-1 text-[10px] font-bold">
+                        x{v.count}
+                      </span>
+                    </span>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{v.type} riven (veiled)</div>
                       <span className="mt-1 inline-block rounded border border-emerald-400/50 px-1.5 text-xs text-emerald-300">

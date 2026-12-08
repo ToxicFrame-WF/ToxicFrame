@@ -77,7 +77,14 @@ const PAGE = 60
 const searches: Record<string, string> = {} // per-tab search text, kept while the app runs
 
 export default function InventoryPage(): React.JSX.Element {
-  const { ready, relics, mods, arcanes, parts, misc } = useInventoryItems()
+  const {
+    ready,
+    relics,
+    modsByRank: mods,
+    arcanesByRank: arcanes,
+    parts,
+    misc
+  } = useInventoryItems()
   const inv = useInventory()
   const meta = useItemMeta()
   const { get, version } = usePriceStore()
@@ -200,7 +207,7 @@ export default function InventoryPage(): React.JSX.Element {
     if (f.order && listedOf(r) > 0 !== (f.order === 'listed')) return false
     if (f.type && r.isPrime !== (f.type === 'prime')) return false
     if (f.fav) {
-      const fav = favSet.has(r.key) || (!!r.parent && favSet.has(r.parent))
+      const fav = favSet.has(r.key.split('#')[0]) || (!!r.parent && favSet.has(r.parent))
       if (fav !== (f.fav === 'only')) return false
     }
     if (f.minPrice && !(platOf(r) > f.minPrice)) return false
@@ -245,7 +252,7 @@ export default function InventoryPage(): React.JSX.Element {
 
   // every mod/arcane you don't own, for "Only owned" off and arcane "Collection progress"
   const unownedOf = (kind: 'mod' | 'arcane', owned: InvRow[]): InvRow[] => {
-    const have = new Set(owned.map((m) => m.key))
+    const have = new Set(owned.map((m) => m.key.split('#')[0]))
     return Object.entries(invMeta)
       .filter(([id, m]) => m.kind === kind && !have.has(id))
       .map(([id, m]): InvRow => ({
