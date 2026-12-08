@@ -5,16 +5,17 @@ import './assets/main.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import Overlay from './components/overlay/Overlay'
+import PanelWindow from './components/overlay/PanelWindow'
 import Tooltip from './components/Tooltip'
 
-// the same page also runs in the see-through in-game overlay window (index.html#overlay)
-const overlay = location.hash === '#overlay'
-if (overlay) document.documentElement.classList.add('tf-overlay')
+// the page also runs in one small window per panel (index.html#panel=recommend|rewards|riven|rivenNew)
+const panel = /^#panel=(recommend|rewards|riven|rivenNew)$/.exec(location.hash)?.[1] as
+  'recommend' | 'rewards' | 'riven' | 'rivenNew' | undefined
+if (panel) document.documentElement.classList.add('tf-overlay')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {overlay ? <Overlay /> : <App />}
+    {panel ? <PanelWindow name={panel} /> : <App />}
     <Tooltip />
   </StrictMode>
 )

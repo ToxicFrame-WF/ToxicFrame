@@ -1,22 +1,28 @@
 import { useEffect, useState } from 'react'
 import { acceleratorFromEvent, displayAccelerator } from '../../hotkeys'
 
-type Which = 'toggle' | 'interact' | 'riven'
+type Which = 'toggle' | 'interact' | 'riven' | 'rewards'
 
 function Row({
   label,
   hint,
   value,
   error,
-  onSet
+  onSet,
+  onRecording
 }: {
   label: string
   hint?: string
   value: string
   error?: string
   onSet: (accel: string) => void
+  onRecording: (on: boolean) => void
 }): React.JSX.Element {
-  const [recording, setRecording] = useState(false)
+  const [recording, setRec] = useState(false)
+  const setRecording = (on: boolean): void => {
+    setRec(on)
+    onRecording(on)
+  }
   return (
     <div className="border-t border-slate-700/70 py-2.5 first:border-t-0">
       <div className="flex items-center gap-3">
@@ -55,16 +61,24 @@ function Row({
 }
 
 export default function OverlayHotkeys(): React.JSX.Element {
-  const [keys, setKeys] = useState<Record<Which, string>>({ toggle: '', interact: '', riven: '' })
+  const [keys, setKeys] = useState<Record<Which, string>>({
+    toggle: '',
+    interact: '',
+    riven: '',
+    rewards: ''
+  })
   const [errors, setErrors] = useState<Partial<Record<Which, string>>>({})
   useEffect(() => {
     window.api.getOverlayHotkeys().then((h) => setKeys(h))
+    // leaving Settings mid-recording must give the keys back
+    return () => void window.api.pauseHotkeys(false)
   }, [])
   const set = async (which: Which, accel: string): Promise<void> => {
     const r = await window.api.setOverlayHotkey(which, accel)
     setErrors((e) => ({ ...e, [which]: r.ok ? undefined : r.error }))
     if (r.ok) setKeys((k) => ({ ...k, [which]: accel }))
   }
+  const pause = (on: boolean): void => void window.api.pauseHotkeys(on)
   return (
     <div>
       <Row
@@ -73,6 +87,7 @@ export default function OverlayHotkeys(): React.JSX.Element {
         value={keys.toggle}
         error={errors.toggle}
         onSet={(a) => set('toggle', a)}
+        onRecording={pause}
       />
       <Row
         label="Read the riven card on screen"
@@ -80,6 +95,7 @@ export default function OverlayHotkeys(): React.JSX.Element {
         value={keys.riven}
         error={errors.riven}
         onSet={(a) => set('riven', a)}
+        onRecording={pause}
       />
       <Row
         label="Click on the overlay (scroll, close)"
@@ -87,6 +103,15 @@ export default function OverlayHotkeys(): React.JSX.Element {
         value={keys.interact}
         error={errors.interact}
         onSet={(a) => set('interact', a)}
+        onRecording={pause}
+      />
+      <Row
+        label="Read rewards now"
+        hint="Off by default: the reward overlay opens by itself on the reward screen."
+        value={keys.rewards}
+        error={errors.rewards}
+        onSet={(a) => set('rewards', a)}
+        onRecording={pause}
       />
     </div>
   )

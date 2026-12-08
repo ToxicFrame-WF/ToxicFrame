@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-panel-give-back"
+description = "Enables the panel_give_back command without any pre-configured scope."
+commands.allow = ["panel_give_back"]
+
+[[permission]]
+identifier = "deny-panel-give-back"
+description = "Denies the panel_give_back command without any pre-configured scope."
+commands.deny = ["panel_give_back"]

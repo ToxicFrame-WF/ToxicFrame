@@ -322,6 +322,7 @@ export default function RelicList(): React.JSX.Element {
   const [players, setPlayers] = usePersisted('RelicList.players', 1)
   const [allParts, setAllParts] = usePersisted<'any' | 'yes' | 'no'>('RelicList.allParts', 'any')
   const [allItems, setAllItems] = usePersisted<'any' | 'yes' | 'no'>('RelicList.allItems', 'any')
+  const [requiem, setRequiem] = usePersisted<'any' | 'yes' | 'no'>('RelicList.requiem', 'any')
   const [invMeta, setInvMeta] = useState<Awaited<ReturnType<typeof window.api.getInventoryMeta>>>(
     {}
   )
@@ -336,7 +337,8 @@ export default function RelicList(): React.JSX.Element {
     favFilter,
     players,
     allParts,
-    allItems
+    allItems,
+    requiem
   ].join('|')
   const [selected, setSelected] = useState<RelicSummary | null>(null)
   const [typedTraces, setTraces] = useState<number>(() => {
@@ -438,7 +440,8 @@ export default function RelicList(): React.JSX.Element {
         favFilter,
         players,
         allParts,
-        allItems
+        allItems,
+        requiem
       },
       {
         counts: (id) => relicCounts(inventory, id),
@@ -476,7 +479,8 @@ export default function RelicList(): React.JSX.Element {
     mastery.rows,
     invMeta,
     allParts,
-    allItems
+    allItems,
+    requiem
   ])
   // cards appear in batches as you scroll, also with "load all items": all 800 at once froze the
   // page for seconds on every price update
@@ -489,7 +493,8 @@ export default function RelicList(): React.JSX.Element {
     copies10 !== 'any',
     favFilter !== 'any',
     allParts !== 'any',
-    allItems !== 'any'
+    allItems !== 'any',
+    requiem !== 'any'
   ].filter(Boolean).length
 
   return (
@@ -621,6 +626,7 @@ export default function RelicList(): React.JSX.Element {
             setFavFilter('any')
             setAllParts('any')
             setAllItems('any')
+            setRequiem('any')
           }}
         >
           <FilterField
@@ -655,6 +661,13 @@ export default function RelicList(): React.JSX.Element {
             }
             value={allItems}
             onChange={(v) => setAllItems(v as typeof allItems)}
+            options={YES_NO}
+          />
+          <FilterField
+            label="Requiem relics"
+            title="No: hide them unless the Requiem tier is picked (they are not opened in Omnia fissures); the in-game panel follows"
+            value={requiem}
+            onChange={(v) => setRequiem(v as typeof requiem)}
             options={YES_NO}
           />
           <FilterField

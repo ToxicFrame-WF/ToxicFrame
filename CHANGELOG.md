@@ -2,6 +2,42 @@
 
 What changed in each ToxicFrame release, newest first. Full notes and downloads: [Releases](https://github.com/ToxicFrame-WF/ToxicFrame/releases).
 
+## [1.0.3] - 2026-12-08
+
+The in-game overlay is rebuilt: you can click, drag and resize its panels, and it shows within about a second. Plus alerts for fissures and world cycles, with live countdowns on Discord.
+
+### Added
+- **Overlay:**
+  - Panels are clickable: hold Ctrl+Tab (changeable) while a panel shows to click it, drag it, or resize it with its cyan corner grip. **Reset overlay positions** in Settings puts them back.
+  - The rewards panel marks the best pick in green with a BEST chip.
+  - The Recommended relics panel also shows on the orbiter's Void Relics screen and follows the Relic planner's new "Requiem relics" filter.
+  - A hotkey to read the reward screen on demand, next to the riven and show/hide hotkeys.
+  - Setting to show or hide the panels in screenshots, F6 / Print Screen and Discord streams (hidden by default).
+  - "Riven cards size" setting.
+- **Alerts:**
+  - Fissures: the bell on the Fissures tab sets rules (type, relic, mission). You get one alert per matching fissure, in Windows and/or Discord.
+  - World cycles: a bell on Timers › World cycles picks which cycle changes to be reminded of.
+  - Discord alerts for fissures, world cycles and arbitrations show a live countdown ("in 9 minutes").
+- **Market activity › Set vs parts:** with "Show owned" on, each set shows how many complete sets you could build from your parts.
+- **Settings › General:** "Open ToxicFrame on monitor" picks the monitor ToxicFrame opens on, maximized, at every start. It replaces "Move to a secondary monitor".
+
+### Changed
+- **Overlay:** rebuilt with one window per panel; panels show within about a second. The relics panel counts the Requiem tab.
+- **Settings:** General, Overlays, Notifications and New Items tabs regrouped into clearer sections. New Items uses switches and coloured chips (shard colours, mod and arcane rarities).
+
+### Fixed
+- **Overlay:**
+  - The mouse reaches the panels (known issue in 1.0.2).
+  - Panels no longer close on their own or freeze after the app sits idle.
+  - No reward panel in the middle of a mission; steadier riven panel.
+  - Any key combination can be recorded as a hotkey, including Ctrl+Tab.
+- **Window:** "Move to a secondary monitor" could put the window off-screen with its title bar out of reach. A window left off-screen (e.g. on an unplugged monitor) now comes back to the main monitor at start.
+- **Foundry:** the Archon shard list on a Warframe card opened in the wrong place, cut off and without a background.
+
+### Known issues
+- Overlay screen detection was measured at 2560×1440 with the game's Menu Scale at 85. At other resolutions or menu scales, panels may not show or may show at the wrong time. If that happens to you, please report your resolution and menu scale.
+- If you used "Move to a secondary monitor", pick your monitor again in Settings › General.
+
 ## [1.0.2] - 2026-12-05
 
 Trades are tracked from the game by themselves again, prices only count players who can trade right now, and the relic overlay is steadier.

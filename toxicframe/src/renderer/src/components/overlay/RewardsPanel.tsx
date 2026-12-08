@@ -37,7 +37,7 @@ export default function RewardsPanel({ data }: { data: RewardsData }): React.JSX
   const layout = data.layout
   if (!data.items || !layout)
     return (
-      <div className="fixed left-1/2 top-[52%] -translate-x-1/2 nc-screen border border-[#5ef6ff55] px-4 py-2 text-sm">
+      <div className="nc-screen border border-[#5ef6ff55] px-4 py-2 text-sm">
         {data.error ? `Could not read the rewards: ${data.error}` : 'Reading rewards…'}
       </div>
     )
@@ -55,19 +55,22 @@ export default function RewardsPanel({ data }: { data: RewardsData }): React.JSX
   // the cards are drawn at a 270 px reference width and zoomed to the game's card width
   const z = layout.scale * (rewardsSize / 100)
 
+  // a row in the rewards window: box.x is relative to its left edge, so each box gets the gap.
+  // px-3 pb-3: room for the best card's glow; the window is centred, so the cards stay put
   return (
-    <>
+    <div className="flex items-start px-3 pb-3" style={{ paddingTop: layout.top }}>
       {items.map((i, n) => {
         const box = layout.boxes[n]
         if (!box) return null
+        const prev = layout.boxes[n - 1]
+        const gap = Math.max(0, box.x - (prev ? prev.x + prev.w : 0))
         return (
           <div
             key={n}
-            className="fixed"
+            className="shrink-0"
             style={
               {
-                left: box.x,
-                top: layout.top,
+                marginLeft: gap,
                 width: box.w,
                 '--tf-bg-alpha': rewardsOpacity / 100
               } as React.CSSProperties
@@ -83,7 +86,10 @@ export default function RewardsPanel({ data }: { data: RewardsData }): React.JSX
                   {i.slug ? (
                     <span className="inline-flex items-center gap-1">
                       {plat(i) || '–'}
-                      <PlatIcon size={16} />
+                      {/* the wiki's coin sits low in its square: nudged up to the digits */}
+                      <span className="relative -top-px">
+                        <PlatIcon size={12} />
+                      </span>
                     </span>
                   ) : (
                     <span className="font-normal text-slate-400">
@@ -93,12 +99,21 @@ export default function RewardsPanel({ data }: { data: RewardsData }): React.JSX
                   {ducats(i) > 0 && (
                     <span className="inline-flex items-center gap-1">
                       {ducats(i)}
-                      <DucatIcon size={16} />
+                      <span className="relative top-px">
+                        <DucatIcon size={16} />
+                      </span>
                     </span>
                   )}
                   {i.vaulted && (
                     <span className="ml-auto text-[11px] font-normal uppercase tracking-wider text-amber-300">
                       Vaulted
+                    </span>
+                  )}
+                  {rank(i) === best && (
+                    <span
+                      className={`${i.vaulted ? '' : 'ml-auto'} rounded-sm border border-emerald-400/50 bg-emerald-900/60 px-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-300`}
+                    >
+                      ✓ Best
                     </span>
                   )}
                 </div>
@@ -107,6 +122,6 @@ export default function RewardsPanel({ data }: { data: RewardsData }): React.JSX
           </div>
         )
       })}
-    </>
+    </div>
   )
 }

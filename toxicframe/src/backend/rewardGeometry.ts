@@ -47,3 +47,15 @@ export function rivenBox(screenW: number, menuScale: number, offset = 0): Box {
 export const RIVEN_BUTTON = { x: 1030, y: 1165, w: 500, h: 70 } // "CYCLE FOR" / "CONFIRM", at the reference size
 // bottom-right row "SHOW RANKED" (+ "RIVEN SPLICING  CANCEL" on the cycle screen): stays while a cycle animates
 export const RIVEN_SHOW_RANKED = { x: 1780, y: 1320, w: 700, h: 70 }
+
+// Riven opened from chat (ITEM DETAILS, measured on a 2560x1440 shot at Menu Scale 85): the card
+// is centred, name through the MR line at y 705..890.
+export function rivenChatBox(screenW: number, menuScale: number): Box {
+  const s = (screenW / REF_W) * (menuScale / REF_SCALE)
+  return {
+    x: Math.round(screenW / 2 - 150 * s),
+    y: Math.round(705 * s),
+    w: Math.round(300 * s),
+    h: Math.round(185 * s)
+  }
+}

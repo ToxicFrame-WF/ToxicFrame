@@ -5,14 +5,16 @@ import type { NotifyConfig } from './notify'
 // The settings dialog sends them here whenever they change.
 export interface AppPrefs {
   closeWarning: boolean
-  moveToSecondary: boolean
+  startMonitor: string // monitor name the main window moves to at start ('' = stay where it was)
   autoTrackTrades: boolean // close matching warframe.market orders when an in-game trade finishes
   dealAlert: number // notify about live market deals worth at least this much platinum (0 = off)
   overlayRecommend: boolean // Recommended relics overlay on the in-game relic picker
   overlayRewards: boolean // prices over the fissure reward screen
   overlayRiven: boolean // grades and listings beside the riven card on the riven screens
   overlayKeepTabbed: boolean // overlays stay up when Warframe is not the active window
+  overlayInCapture: boolean // panels show in screenshots and streams (and in the app's own reads)
   overlayRivenKey: string // global hotkey: read the riven card on screen ('' = off)
+  overlayRewardsKey?: string // global hotkey: read the reward screen now ('' = off)
   overlayToggleKey: string // global hotkey: show/hide Recommended relics ('' = off)
   overlayInteractKey: string // global hotkey: make the overlay clickable ('' = off)
   autoOpenArbi: boolean // switch to the Arbitrations > Live tab when a run starts
@@ -23,18 +25,21 @@ export interface AppPrefs {
   menuScale: number // the game's Menu Scale (it is saved with the account, so the player sets it)
   notify?: NotifyConfig // routing of notifications; see notify.ts (webhook stays in the main process)
   // where the window was when it last closed (normal size + position) and whether it was maximized
+  // panel positions the player dragged to, keyed by positionKey() (panelPlace.ts); screen px
+  overlayPositions: Record<string, { x: number; y: number }>
   window?: { x: number; y: number; width: number; height: number; maximized: boolean }
 }
 
 const DEFAULTS: AppPrefs = {
   closeWarning: false,
-  moveToSecondary: false,
+  startMonitor: '',
   autoTrackTrades: true,
   dealAlert: 30,
   overlayRecommend: true,
   overlayRewards: true,
   overlayRiven: true,
   overlayKeepTabbed: false,
+  overlayInCapture: false,
   overlayRivenKey: '',
   overlayToggleKey: '',
   overlayInteractKey: 'Control+Tab',
@@ -43,7 +48,8 @@ const DEFAULTS: AppPrefs = {
   manualInventory: false,
   setupDone: false,
   movedCheckAt: 0,
-  movedUrl: ''
+  movedUrl: '',
+  overlayPositions: {}
 }
 let prefs: AppPrefs = { ...DEFAULTS }
 let loaded = false

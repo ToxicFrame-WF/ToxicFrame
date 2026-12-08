@@ -39,16 +39,23 @@ import { refreshItemData } from '../../../backend/itemSources.ts'
 import { startSniper } from '../../../backend/rivenSniper.ts'
 import { appHandlers } from '../../../backend/handlers/app.ts'
 import { overlayHandlers } from '../../../backend/handlers/overlay.ts'
-import { registerOverlayHotkey, syncOverlayWindow } from '../../../backend/overlay.ts'
+import {
+  hideOverlay,
+  getOverlayState,
+  syncOverlayWindow,
+  toggleInteractive
+} from '../../../backend/overlay.ts'
+import { startHotkeys } from '../../../backend/hotkeys.ts'
 import { isWarframeRunning } from '../../../backend/gameProcess.ts'
 import {
   onGameEvent,
   showRecommend,
+  showRewards,
   startScreenWatch,
   toggleRivenPanel
 } from '../../../backend/overlayFlow.ts'
 import { isWarframeForeground } from '../../../backend/foreground.ts'
-import { warmOcr } from '../../../backend/ocr.ts'
+import { warmEngine } from '../../../backend/ocr.ts'
 import { accountHandlers, startAccountEvents } from '../../../backend/handlers/account.ts'
 import { wfmFetch, wfmUserAgent } from '../../../backend/wfm.ts'
 
@@ -82,7 +89,14 @@ async function main(): Promise<void> {
   setInterval(() => void refreshItemData(), 6 * 60 * 60 * 1000)
   setForegroundCheck(isWarframeForeground)
   setGameEventHandler(onGameEvent)
-  registerOverlayHotkey(isWarframeForeground, showRecommend, toggleRivenPanel)
+  // toggle and riven only act while Warframe is the active window
+  const inGame = (f: () => void) => (): void => void isWarframeForeground().then((g) => g && f())
+  void startHotkeys({
+    interact: toggleInteractive,
+    toggle: () => (getOverlayState().panel ? hideOverlay() : inGame(showRecommend)()),
+    riven: inGame(toggleRivenPanel),
+    rewards: inGame(() => void showRewards())
+  })
   // after startup
   setTimeout(() => {
     // the overlay window lives only while Warframe runs
@@ -90,7 +104,7 @@ async function main(): Promise<void> {
     syncOverlay()
     setInterval(syncOverlay, 5000)
     startScreenWatch() // idle until setupDone
-    if (getPrefs().setupDone) warmOcr()
+    if (getPrefs().setupDone) void warmEngine()
   }, 5000)
   setTradeHandler((t) => void autoTrackTrade(t))
   void startInventoryAutoRefresh(() => {

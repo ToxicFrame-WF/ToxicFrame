@@ -59,7 +59,10 @@ export function useArbitrationAlerts(): void {
           window.api.notify({
             kind: 'arbitration',
             title: 'Arbitration soon',
-            body: `${what} starts in ${Math.max(1, Math.round((slot.start - nowSec) / 60))} min`
+            body: `${what} starts in ${Math.max(1, Math.round((slot.start - nowSec) / 60))} min`,
+            // Discord shows <t:…:R> as a live countdown in the reader's own time
+            discord: `**Arbitration soon**
+${what} starts <t:${slot.start}:R>`
           })
         }
         if (

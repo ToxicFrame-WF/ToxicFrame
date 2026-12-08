@@ -2,16 +2,19 @@ import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getVersion } from '@tauri-apps/api/app'
 import { Window, availableMonitors, primaryMonitor, type Monitor } from '@tauri-apps/api/window'
-import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi'
-import { register, unregister, unregisterAll } from '@tauri-apps/plugin-global-shortcut'
+import {
+  register,
+  unregister,
+  unregisterAll,
+  isRegistered
+} from '@tauri-apps/plugin-global-shortcut'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import {
   isPermissionGranted,
   requestPermission,
   sendNotification
 } from '@tauri-apps/plugin-notification'
-import type { DisplayInfo, GameArea, OcrProcess, Platform, PlatformSocket } from './platform.ts'
+import type { DisplayInfo, GameArea, Platform, PlatformSocket } from './platform.ts'
 
 let socketIds = 0
 let permitted: Promise<boolean> | undefined // asked once
@@ -20,57 +23,6 @@ async function sendNote(title: string, body: string, silent?: boolean): Promise<
     async (ok) => ok || (await requestPermission()) === 'granted'
   )
   if (await permitted) sendNotification({ title, body, silent })
-}
-
-// 5.8 native contract (spec "5.8 native contract"): ocr.rs, screen.rs, global-shortcut, window plugin.
-let ocrCur: number | null = null // id of the child whose lines we trust (the one that said ready)
-let ocrWait: { ok: () => void } | null = null
-let ocrLine: (l: string) => void = () => undefined
-let ocrExit: () => void = () => undefined
-let ocrListening: Promise<unknown> | null = null
-const ocrProcess: OcrProcess = {
-  async start() {
-    ocrListening ??= Promise.all([
-      listen<[number, string]>('ocr-line', (e) => {
-        const [id, line] = e.payload
-        if (ocrWait && ocrCur === null && line.includes('"ready"')) {
-          ocrCur = id
-          ocrWait.ok()
-        } else if (id === ocrCur) ocrLine(line)
-      }),
-      listen<number>('ocr-exit', (e) => {
-        if (e.payload === ocrCur) {
-          ocrCur = null
-          ocrExit()
-        }
-      })
-    ])
-    await ocrListening
-    ocrCur = null // the old child's exit event must not count
-    const up = new Promise<void>((ok) => (ocrWait = { ok }))
-    await invoke('ocr_start')
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      await Promise.race([
-        up,
-        new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('no ready')), 15_000)))
-      ])
-    } finally {
-      clearTimeout(timer)
-      ocrWait = null
-    }
-  },
-  send: (line) =>
-    void invoke('ocr_send', { line }).catch(() => {
-      ocrCur = null
-      ocrExit()
-    }),
-  stop() {
-    ocrCur = null
-    void invoke('ocr_stop').catch(() => {})
-  },
-  onLine: (cb) => (ocrLine = cb),
-  onExit: (cb) => (ocrExit = cb)
 }
 
 const toDisplay = (m: Monitor): DisplayInfo => ({
@@ -82,29 +34,13 @@ const toDisplay = (m: Monitor): DisplayInfo => ({
 })
 
 let shotN = 0
-// The overlay window comes and goes with the game: every call waits for the last open/close,
-// and looks the window up again (a cached handle would point at a closed one).
-let overlayOps: Promise<unknown> = Promise.resolve()
-const overlayOp = (f: () => Promise<unknown>): void => {
-  overlayOps = overlayOps.then(f).catch(() => {})
-}
-const ow = (): Promise<WebviewWindow | null> =>
-  overlayOps.then(() => WebviewWindow.getByLabel('overlay'))
-let placed = ''
-let lastBounds: DisplayInfo['bounds'] | undefined // re-applied to a newly made window
-const fitOverlay = async (w: WebviewWindow, b: DisplayInfo['bounds']): Promise<void> => {
-  await w.setPosition(new PhysicalPosition(b.x, b.y))
-  await w.setSize(new PhysicalSize(b.width, b.height))
-}
-
 // Our accelerator strings are Electron's; the plugin spells the numpad keys differently
 const accel = (a: string): string => a.replace(/(^|\+)num(\d)$/, '$1Numpad$2')
 
 const tauriNative: Pick<
   Platform,
-  'ocrProcess' | 'foregroundWindow' | 'locate' | 'captureArea' | 'overlayWindow' | 'hotkeys'
+  'foregroundWindow' | 'locate' | 'captureArea' | 'hotkeys' | 'panels'
 > = {
-  ocrProcess,
   async foregroundWindow() {
     const r = await invoke<{
       process: string
@@ -148,6 +84,8 @@ const tauriNative: Pick<
       h: area.h
     })
     return {
+      id: shot.id,
+      release: () => void invoke('shot_release', { id: shot.id }).catch(() => {}),
       width: Math.round(area.w * scale),
       height: Math.round(area.h * scale),
       box: (b, name, opt) =>
@@ -163,45 +101,6 @@ const tauriNative: Pick<
         })
     }
   },
-  overlayWindow: {
-    ensure() {
-      overlayOp(async () => {
-        const made = await invoke<boolean>('overlay_open')
-        const w = await WebviewWindow.getByLabel('overlay')
-        // a new window has the default size: cover the screen it was last placed on
-        if (made && w && lastBounds) await fitOverlay(w, lastBounds)
-        await w?.setAlwaysOnTop(true)
-        await w?.setIgnoreCursorEvents(true)
-      })
-    },
-    // SW_SHOWNOACTIVATE: never takes focus
-    show: () => void overlayOps.then(() => invoke('overlay_show')).catch(() => {}),
-    hide: () =>
-      void ow()
-        .then((w) => w?.hide())
-        .catch(() => {}),
-    // in order with show/hide (overlayOps), so a show can't overtake it
-    setClickable: (on) =>
-      void overlayOps.then(() => invoke('overlay_clickable', { on })).catch(() => {}),
-    place(display) {
-      const b = display.bounds
-      const key = `${b.x},${b.y},${b.width},${b.height}`
-      lastBounds = b
-      if (key === placed) return
-      placed = key
-      void ow()
-        .then(async (w) => {
-          if (w) await fitOverlay(w, b)
-          else placed = '' // no window yet: ensure() places it
-        })
-        .catch(() => (placed = ''))
-    },
-    destroy: () =>
-      overlayOp(async () => {
-        await invoke('overlay_close')
-        placed = '' // lastBounds stays: the next window covers the same screen
-      })
-  },
   hotkeys: {
     async register(a, cb) {
       try {
@@ -212,7 +111,32 @@ const tauriNative: Pick<
       }
     },
     unregister: (a) => unregister(accel(a)).catch(() => {}),
-    unregisterAll: () => unregisterAll().catch(() => {})
+    unregisterAll: () => unregisterAll().catch(() => {}),
+    isRegistered: (a) => isRegistered(accel(a)).catch(() => false)
+  },
+  panels: {
+    // creation is serialised per call by the caller; Rust answers false if it already exists
+    open: async (name) => void (await invoke('panel_open', { name })),
+    close: (name) => invoke('panel_close', { name }),
+    show: (name) => invoke('panel_show', { name }),
+    hide: (name) => invoke('panel_hide', { name }),
+    place: (name, r) => invoke('panel_place', { name, x: r.x, y: r.y, w: r.width, h: r.height }),
+    capture: (name, visible) => invoke('panel_capture', { name, visible }),
+    takeMouse: (names) => invoke<boolean>('panel_take_mouse', { names }),
+    giveBack: () => invoke('panel_give_back'),
+    onMoved: (cb) => listenSync('panel:moved', cb),
+    onBlur: (cb) => listenSync('panel:blur', cb)
+  }
+}
+
+// listen() is async; the returned stopper works even if called before it resolved
+function listenSync<T>(event: string, cb: (p: T) => void): () => void {
+  let stop = false
+  let un: (() => void) | undefined
+  void listen<T>(event, (e) => cb(e.payload)).then((f) => (stop ? f() : (un = f)))
+  return () => {
+    stop = true
+    un?.()
   }
 }
 
@@ -288,6 +212,12 @@ export async function createTauriPlatform(): Promise<Platform> {
       invoke<string>('inventory_fetch').then(
         (json) => ({ ok: true as const, json }),
         (e) => ({ ok: false as const, code: typeof e === 'number' ? e : 7 })
-      )
+      ),
+    // src-tauri/src/ocr_win.rs
+    ocr: {
+      warm: () => invoke<void>('ocr_warm'),
+      read: (id, boxes) => invoke<string[][]>('ocr_read', { id, boxes }),
+      colors: (id, rects) => invoke<[number, number, number][]>('shot_colors', { id, rects })
+    }
   }
 }

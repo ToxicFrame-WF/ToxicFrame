@@ -106,96 +106,16 @@ pub async fn shot_box(id: u32, x: u32, y: u32, w: u32, h: u32, scale: u32, inver
     .map_err(|e| e.to_string())?
 }
 
+/// Clone of a stored shot's image (for in-memory OCR / colour sampling).
+pub fn shot_image(id: u32) -> Result<RgbaImage, String> {
+    let g = SHOTS.lock().map_err(|e| e.to_string())?;
+    g.1.get(&id).map(|s| s.1.clone()).ok_or_else(|| "shot expired".to_string())
+}
+
 #[tauri::command]
 pub fn shot_release(id: u32) {
     if let Ok(mut g) = SHOTS.lock() {
         g.1.remove(&id);
-    }
-}
-
-/// Creates the hidden overlay window if it is missing; true if it was just created. It only
-/// exists while Warframe runs: even hidden, its webview costs ~70 MB.
-/// Async: creating a window from a sync command deadlocks on Windows.
-#[tauri::command]
-pub async fn overlay_open(app: tauri::AppHandle) -> Result<bool, String> {
-    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-    if app.get_webview_window("overlay").is_some() {
-        return Ok(false);
-    }
-    // Built in code, not tauri.conf.json: a transparent window declared in the config
-    // clashes with the other config windows' WebView2 environment (error 0x8007139F).
-    WebviewWindowBuilder::new(&app, "overlay", WebviewUrl::App("index.html#overlay".into()))
-        .title("ToxicFrame overlay")
-        .inner_size(400.0, 300.0)
-        .visible(false)
-        .transparent(true)
-        .decorations(false)
-        // Windows draws a 1px border + shadow around undecorated windows (the grey frame)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .focused(false)
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-/// Closes the overlay window (frees its webview); no-op if it is not open.
-#[tauri::command]
-pub fn overlay_close(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::Manager;
-    match app.get_webview_window("overlay") {
-        Some(w) => w.destroy().map_err(|e| e.to_string()),
-        None => Ok(()),
-    }
-}
-
-/// Shows the overlay window without activating it (never takes focus from the game).
-#[tauri::command]
-pub fn overlay_show(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::Manager;
-    let w = app.get_webview_window("overlay").ok_or("no overlay window")?;
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
-        let h = w.hwnd().map_err(|e| e.to_string())?;
-        unsafe {
-            let _ = ShowWindow(HWND(h.0), SW_SHOWNOACTIVATE);
-        }
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        w.show().map_err(|e| e.to_string()) // shortcut: plain show, may take focus on some Linux WMs
-    }
-}
-
-/// Makes the overlay clickable or click-through. Not Tauri's set_ignore_cursor_events: that
-/// re-applies Tauri's own visibility flag, which still says "hidden" because overlay_show
-/// bypasses it, so every Ctrl+Tab hid the panel.
-#[tauri::command]
-pub fn overlay_clickable(app: tauri::AppHandle, on: bool) -> Result<(), String> {
-    use tauri::Manager;
-    let w = app.get_webview_window("overlay").ok_or("no overlay window")?;
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
-        };
-        let h = HWND(w.hwnd().map_err(|e| e.to_string())?.0);
-        unsafe {
-            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            let through = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
-            let next = if on { ex & !(WS_EX_TRANSPARENT.0 as isize) } else { ex | through };
-            SetWindowLongPtrW(h, GWL_EXSTYLE, next);
-        }
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        w.set_ignore_cursor_events(!on).map_err(|e| e.to_string())
     }
 }
 

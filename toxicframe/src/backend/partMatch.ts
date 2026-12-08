@@ -40,12 +40,12 @@ export function matchPart(
   return best && best.score >= threshold ? best : null
 }
 
-// "LITH ERA" from the relic picker's top-left label, "ALL" on the all-eras tab (the relic
-// filter's 'All' tier); null when nothing reads
+// "LITH ERA" from the relic picker's top-left label, just "REQUIEM" on the Requiem tab, "ALL" on
+// the all-eras tab (the relic filter's 'All' tier); null when nothing reads
 const ERAS = ['Lith', 'Meso', 'Neo', 'Axi', 'Requiem']
 export function eraFromText(text: string): string | null {
-  const m = /\b(lith|meso|neo|axi|requiem)\s*era\b/i.exec(text)
-  if (m) return ERAS.find((e) => e.toLowerCase() === m[1].toLowerCase())!
+  const m = /\b(lith|meso|neo|axi|requiem)\s*era\b|\b(requiem)\b/i.exec(text)
+  if (m) return ERAS.find((e) => e.toLowerCase() === (m[1] ?? m[2]).toLowerCase())!
   return /^\s*ALL\b/im.test(text) ? 'All' : null
 }
 

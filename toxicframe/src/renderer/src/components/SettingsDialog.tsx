@@ -2,7 +2,7 @@ import Dropdown from './Dropdown'
 import { useEffect, useState } from 'react'
 import WfmLogin from './WfmLogin'
 import OverlayHotkeys from './overlay/OverlayHotkeys'
-import { CYCLES, cap } from '../cycleAlerts'
+import CycleAlertPicker from './CycleAlertPicker'
 import { KUVA_RESOURCE, NEW_ITEM_GROUPS } from '../newItems'
 import * as cache from '../apiCache'
 import { SearchBox } from './SearchBox'
@@ -110,30 +110,147 @@ function Slider({
   )
 }
 
-// shows the real overlay on the desktop while open; closing the dialog hides it
-function OverlayPreview(): React.JSX.Element {
-  const [kind, setKind] = useState<'recommend' | 'rewards' | null>(null)
+type Preview = 'recommend' | 'rewards' | null
+
+// shows the real panel on the desktop while on; leaving the tab or closing the dialog hides it
+function PreviewButton({
+  kind,
+  preview,
+  set
+}: {
+  kind: Exclude<Preview, null>
+  preview: Preview
+  set: (k: Preview) => void
+}): React.JSX.Element {
+  return (
+    <button
+      onClick={() => set(preview === kind ? null : kind)}
+      className={`rounded-lg px-3 py-2 text-sm ring-1 ring-slate-600 ${preview === kind ? 'bg-cyan-600' : 'bg-slate-900'}`}
+    >
+      Preview
+    </button>
+  )
+}
+
+function OverlaysTab({ btn }: { btn: string }): React.JSX.Element {
+  const settings = useSettings()
+  const [preview, setPreview] = useState<Preview>(null)
   useEffect(() => {
-    window.api.previewOverlay(kind)
-  }, [kind])
+    window.api.previewOverlay(preview)
+  }, [preview])
   useEffect(() => () => window.api.previewOverlay(null), [])
   return (
-    <div className="flex gap-2">
-      {(
-        [
-          ['recommend', 'Preview recommended relics'],
-          ['rewards', 'Preview reward cards']
-        ] as const
-      ).map(([k, label]) => (
-        <button
-          key={k}
-          onClick={() => setKind(kind === k ? null : k)}
-          className={`rounded-lg px-3 py-2 text-sm ring-1 ring-slate-600 ${kind === k ? 'bg-cyan-600' : 'bg-slate-900'}`}
-        >
-          {label}
+    <>
+      <Notice>
+        Overlays only show when Warframe runs in borderless windowed mode. They open by themselves
+        on the relic, reward and riven screens. The interact hotkey (Ctrl+Tab by default) makes an
+        open overlay clickable: drag its top bar to move it, its corner to resize it.
+      </Notice>
+      <Section title="Setup">
+        <label className="mb-3 flex items-center justify-between gap-3 text-sm">
+          Warframe menu scale: match Menu Scale in Warframe (Options, Interface)
+          <input
+            type="number"
+            min={50}
+            max={100}
+            value={settings.menuScale}
+            onChange={(e) => updateSettings({ menuScale: Number(e.target.value) || 0 })}
+            onBlur={() =>
+              updateSettings({
+                menuScale: Math.min(100, Math.max(50, Math.round(settings.menuScale) || 100))
+              })
+            }
+            className="w-20 border border-white/15 bg-slate-900 px-2 py-1 text-right outline-none"
+          />
+        </label>
+        <Toggle
+          on={settings.overlayKeepTabbed}
+          onChange={(v) => updateSettings({ overlayKeepTabbed: v })}
+          label="Keep overlays when tabbed out"
+          hint="Open panels stay on top of other apps after you alt-tab out of Warframe (they are not re-read until you return)"
+        />
+        <Toggle
+          on={settings.overlayInCapture}
+          onChange={(v) => updateSettings({ overlayInCapture: v })}
+          label="Show overlays in screenshots and streams"
+          hint="For sharing on Discord. While on, the app's own screen reads see the panels too and can misread a screen; applies from the next panel shown"
+        />
+        <button onClick={() => void window.api.resetOverlayPositions()} className={btn}>
+          Reset overlay positions
         </button>
-      ))}
-    </div>
+      </Section>
+      <Section title="Recommended relics">
+        <Toggle
+          on={settings.overlayRecommend}
+          onChange={(v) => updateSettings({ overlayRecommend: v })}
+          label="Recommended relics overlay"
+          hint="Uses the filters saved with Apply filters to overlay on the Relic planner"
+        />
+        <Slider
+          label="Size (%)"
+          min={75}
+          max={175}
+          value={settings.recommendSize}
+          onChange={(v) => updateSettings({ recommendSize: v })}
+        />
+        <Slider
+          label="Opacity (%)"
+          min={40}
+          max={100}
+          value={settings.recommendOpacity}
+          onChange={(v) => updateSettings({ recommendOpacity: v })}
+        />
+        <Slider
+          label="Rows shown"
+          min={1}
+          max={4}
+          value={settings.recommendRows}
+          onChange={(v) => updateSettings({ recommendRows: v })}
+        />
+        <PreviewButton kind="recommend" preview={preview} set={setPreview} />
+      </Section>
+      <Section title="Relic rewards">
+        <Toggle
+          on={settings.overlayRewards}
+          onChange={(v) => updateSettings({ overlayRewards: v })}
+          label="Relic rewards overlay"
+          hint="Plat, ducats and how many you own for each reward card"
+        />
+        <Slider
+          label="Size (%)"
+          min={75}
+          max={150}
+          value={settings.rewardsSize}
+          onChange={(v) => updateSettings({ rewardsSize: v })}
+        />
+        <Slider
+          label="Opacity (%)"
+          min={40}
+          max={100}
+          value={settings.rewardsOpacity}
+          onChange={(v) => updateSettings({ rewardsOpacity: v })}
+        />
+        <PreviewButton kind="rewards" preview={preview} set={setPreview} />
+      </Section>
+      <Section title="Rivens">
+        <Toggle
+          on={settings.overlayRiven}
+          onChange={(v) => updateSettings({ overlayRiven: v })}
+          label="Riven overlay"
+          hint="Grades, similar listings and suggested rolls beside the riven card on the riven cycle screen"
+        />
+        <Slider
+          label="Size (%)"
+          min={75}
+          max={150}
+          value={settings.rivenSize}
+          onChange={(v) => updateSettings({ rivenSize: v })}
+        />
+      </Section>
+      <Section title="Hotkeys">
+        <OverlayHotkeys />
+      </Section>
+    </>
   )
 }
 
@@ -152,10 +269,39 @@ const ROUTE_ROWS: [NotifyKind, string][] = [
   ['reward', 'Rewards'],
   ['chat', 'In-game messages'],
   ['cycle', 'World cycles'],
+  ['fissure', 'Fissures'],
   ['sniper', 'Riven sniper']
 ]
 const ROUTE_COLS = ['windows', 'discord'] as const
 const inputCls = 'w-full rounded-lg bg-slate-900 px-3 py-2 text-sm ring-1 ring-slate-600'
+
+// chip colours where the game has them: Archon shards by colour, mods and arcanes by rarity
+const SHARD_COLOR: Record<string, string> = {
+  Crimson: '#f87171',
+  Amber: '#facc15',
+  Azure: '#60a5fa',
+  Violet: '#c084fc',
+  Topaz: '#fb923c',
+  Emerald: '#34d399',
+  Tauforged: '#fde68a'
+}
+const RARITY_COLOR: Record<string, string> = {
+  Common: '#d09a6a', // bronze
+  Uncommon: '#cfd6e0', // silver
+  Rare: '#e8c25a', // gold
+  Legendary: '#ece9ff' // platinum
+}
+const chipColor = (group: string, sub: string): string =>
+  (group === 'shard' && SHARD_COLOR[sub]) ||
+  ((group === 'mod' || group === 'arcane') && RARITY_COLOR[sub]) ||
+  '#67e8f9'
+
+const NEW_ITEM_SECTIONS: [string, string[]][] = [
+  ['Relics & parts', ['relic', 'part']],
+  ['Mods & arcanes', ['mod', 'arcane']],
+  ['Rivens & Archon shards', ['riven', 'shard']],
+  ['Resources & misc', ['resource', 'misc']]
+]
 
 function NewItemsTab(): React.JSX.Element {
   const hidden = useSettings().newItemsHidden
@@ -164,41 +310,48 @@ function NewItemsTab(): React.JSX.Element {
       newItemsHidden: on ? hidden.filter((h) => h !== id) : [...hidden, id]
     })
   return (
-    <Section title="New items">
-      <p className="mb-3 text-sm text-slate-300">
-        Choose what the &apos;new items found&apos; pop-up reports after a mission.
-      </p>
-      {NEW_ITEM_GROUPS.map((g) => {
-        const off = hidden.includes(`${g.id}:*`)
-        return (
-          <div key={g.id} className="flex items-start gap-x-5 py-1.5 text-sm">
-            <label className="flex w-36 shrink-0 items-center gap-2 font-semibold">
-              <input
-                type="checkbox"
-                checked={!off}
-                onChange={(e) => set(`${g.id}:*`, e.target.checked)}
-              />
-              {g.label}
-            </label>
-            {/* sub-ticks wrap in their own column, never under the group name */}
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-              {g.subs.map((s) => (
-                <label key={s} className={`flex items-center gap-2 ${off ? 'opacity-40' : ''}`}>
-                  <input
-                    type="checkbox"
-                    disabled={off}
-                    checked={!hidden.includes(`${g.id}:${s}`)}
-                    onChange={(e) => set(`${g.id}:${s}`, e.target.checked)}
-                  />
-                  {s}
-                </label>
-              ))}
-              {g.id === 'resource' && <ResourceOnly />}
-            </div>
-          </div>
-        )
-      })}
-    </Section>
+    <>
+      <Notice>Choose what the &apos;new items found&apos; pop-up reports after a mission.</Notice>
+      {NEW_ITEM_SECTIONS.map(([title, ids]) => (
+        <Section key={title} title={title}>
+          {NEW_ITEM_GROUPS.filter((g) => ids.includes(g.id)).map((g) => {
+            const off = hidden.includes(`${g.id}:*`)
+            return (
+              <div
+                key={g.id}
+                className="flex items-start gap-x-4 border-t border-slate-700/70 first:border-t-0"
+              >
+                <div className="w-40 shrink-0">
+                  <Toggle on={!off} onChange={(v) => set(`${g.id}:*`, v)} label={g.label} />
+                </div>
+                {/* sub-types wrap in their own column, never under the type's switch */}
+                <div
+                  className={`flex flex-1 flex-wrap items-center gap-1.5 py-2.5 text-sm ${off ? 'pointer-events-none opacity-40' : ''}`}
+                >
+                  {g.subs.map((sub) => {
+                    const id = `${g.id}:${sub}`
+                    const on = !hidden.includes(id)
+                    const c = chipColor(g.id, sub)
+                    return (
+                      <button
+                        key={sub}
+                        onClick={() => set(id, !on)}
+                        aria-pressed={on}
+                        style={on ? { borderColor: c, background: `${c}33`, color: c } : undefined}
+                        className={`nc-quiet rounded-full border px-2.5 py-0.5 text-xs ${on ? '' : '!border-white/15 bg-slate-800 text-slate-400'}`}
+                      >
+                        {sub}
+                      </button>
+                    )
+                  })}
+                  {g.id === 'resource' && <ResourceOnly />}
+                </div>
+              </div>
+            )
+          })}
+        </Section>
+      ))}
+    </>
   )
 }
 
@@ -270,7 +423,6 @@ function NotificationsTab({ btn }: { btn: string }): React.JSX.Element {
   const [hook, setHook] = useState('')
   const [result, setResult] = useState('')
   const [tpl, setTpl] = useState({ chat: '' })
-  const cyc = useSettings().cycleAlerts
 
   const load = (): void => {
     window.api.getNotifyConfig().then((c) => {
@@ -287,12 +439,13 @@ function NotificationsTab({ btn }: { btn: string }): React.JSX.Element {
   if (!cfg) return <></>
 
   const templates: ['chat', string, string, string][] = [
-    ['chat', 'In-game message', '<PLAYER_NAME>', 'Zephyr']
+    ['chat', 'Message text', '<PLAYER_NAME>', 'Zephyr']
   ]
 
   return (
     <>
-      <Section title="Discord">
+      <Section title="Setup">
+        <div className="mb-1 text-sm">Discord webhook</div>
         <div className="flex gap-2">
           <input
             type="password"
@@ -387,65 +540,16 @@ function NotificationsTab({ btn }: { btn: string }): React.JSX.Element {
           </tbody>
         </table>
         <p className="mt-2 text-xs text-slate-400">
+          {!cfg.webhookSet && 'Save a Discord webhook above to send there. '}
           Arbitration alert rules are set under Arbitrations &gt; Alerts &amp; favorites.
         </p>
       </Section>
 
-      <Section title="World cycle reminders">
-        <label className="mb-2 flex items-center gap-2 text-sm">
-          Notify
-          <input
-            type="number"
-            min={1}
-            max={30}
-            value={cyc.minutes}
-            onChange={(e) =>
-              updateSettings({
-                cycleAlerts: {
-                  ...cyc,
-                  minutes: Math.min(30, Math.max(1, Math.round(Number(e.target.value)) || 1))
-                }
-              })
-            }
-            className="w-16 rounded-lg bg-slate-900 px-2 py-1 text-sm ring-1 ring-slate-600"
-          />
-          minutes before
-        </label>
-        {CYCLES.map((c) => (
-          <div key={c.key} className="flex flex-wrap items-center gap-1.5 py-1 text-sm">
-            <span className="w-28 text-slate-300">{c.label}</span>
-            {c.states.map((st) => {
-              const pick = `${c.key}:${st}`
-              const on = cyc.picks.includes(pick)
-              return (
-                <button
-                  key={pick}
-                  onClick={() =>
-                    updateSettings({
-                      cycleAlerts: {
-                        ...cyc,
-                        picks: on ? cyc.picks.filter((p) => p !== pick) : [...cyc.picks, pick]
-                      }
-                    })
-                  }
-                  className={`rounded-full border px-2.5 py-0.5 text-xs ${on ? 'border-cyan-500 bg-cyan-600/80 text-white' : 'nc-quiet border-slate-600 bg-slate-800 text-slate-300'}`}
-                >
-                  {cap(st)}
-                </button>
-              )
-            })}
-          </div>
-        ))}
-        <p className="mt-2 text-xs text-slate-400">
-          Notifies before the chosen state starts. Where it goes is set in the table above.
-        </p>
-      </Section>
-
-      <Section title="Message templates">
+      <Section title="In-game messages">
         <Toggle
           on={cfg.chatOnlyBackground}
           onChange={(v) => void save({ chatOnlyBackground: v })}
-          label="Only notify about in-game messages while Warframe is in the background"
+          label="Only notify while Warframe is in the background"
           hint="Off: you also get them while you're playing"
         />
         {templates.map(([key, label, tag, sample]) => (
@@ -470,6 +574,13 @@ function NotificationsTab({ btn }: { btn: string }): React.JSX.Element {
           </div>
         ))}
       </Section>
+
+      <Section title="World cycle reminders">
+        <CycleAlertPicker />
+        <p className="mt-2 text-xs text-slate-400">
+          Notifies before the chosen state starts. Also set from the bell on Timers › World cycles.
+        </p>
+      </Section>
     </>
   )
 }
@@ -488,8 +599,13 @@ export default function SettingsDialog({
   const [wfm, setWfm] = useState<WfmStatus>({ linked: false })
   const [loginOpen, setLoginOpen] = useState(false)
   const settings = useSettings()
+  const [monitors, setMonitors] = useState<{ name: string; label: string }[]>([])
 
   useEffect(() => {
+    window.api
+      .listMonitors()
+      .then(setMonitors)
+      .catch(() => {})
     window.api
       .getAppVersion()
       .then(setVersion)
@@ -589,12 +705,7 @@ export default function SettingsDialog({
         <div className="min-h-0 flex-1 overflow-y-auto p-6">
           {tab === 'general' && (
             <>
-              <Section title="App & startup">
-                <Toggle
-                  on={settings.closeWarning}
-                  onChange={(v) => updateSettings({ closeWarning: v })}
-                  label="Show warning when trying to close the main app window"
-                />
+              <Section title="Window & startup">
                 {version && (
                   <Toggle
                     on={settings.closeToTray}
@@ -604,20 +715,35 @@ export default function SettingsDialog({
                   />
                 )}
                 <Toggle
-                  on={settings.autoTrackTrades}
-                  onChange={(v) => updateSettings({ autoTrackTrades: v })}
-                  label="Auto-track trades: mark warframe.market orders as sold when an in-game trade finishes"
+                  on={settings.closeWarning}
+                  onChange={(v) => updateSettings({ closeWarning: v })}
+                  label="Show a warning when closing the main window"
                 />
+                <div className="flex items-center justify-between gap-4 border-t border-slate-700/70 py-2.5">
+                  <div>
+                    <div className="text-sm">Open ToxicFrame on monitor</div>
+                    <div className="text-xs text-slate-400">
+                      Opens it there maximized at every start; Off keeps the place it was closed in
+                    </div>
+                  </div>
+                  <Dropdown
+                    value={settings.startMonitor}
+                    onChange={(v) => updateSettings({ startMonitor: v })}
+                    options={[
+                      { value: '', label: 'Off' },
+                      ...monitors.map((m) => ({ value: m.name, label: m.label })),
+                      // picked earlier but not connected now
+                      ...(settings.startMonitor &&
+                      !monitors.some((m) => m.name === settings.startMonitor)
+                        ? [{ value: settings.startMonitor, label: 'Not connected' }]
+                        : [])
+                    ]}
+                  />
+                </div>
                 <Toggle
-                  on={settings.moveToSecondary}
-                  onChange={(v) => updateSettings({ moveToSecondary: v })}
-                  label="Automatically move ToxicFrame to a secondary monitor on startup"
-                  hint="Takes effect the next time the app starts; does nothing with a single monitor"
-                />
-                <Toggle
-                  on={settings.autoOpenArbi}
-                  onChange={(v) => updateSettings({ autoOpenArbi: v })}
-                  label="Switch to the Arbitrations Live tab when a run starts"
+                  on={settings.showRightPanel}
+                  onChange={(v) => updateSettings({ showRightPanel: v })}
+                  label="Show the timers & events panel"
                 />
                 <Toggle
                   on={settings.enableStats}
@@ -625,20 +751,60 @@ export default function SettingsDialog({
                   label="Enable 'Stats' tab"
                   hint="Shows or hides the Stats entry in the sidebar"
                 />
+              </Section>
+
+              <Section
+                title="Warframe.market & trading"
+                action={
+                  wfm.linked ? (
+                    <button
+                      onClick={() => {
+                        window.api.wfmLogout()
+                        setWfm({ linked: false })
+                      }}
+                      className={btn}
+                    >
+                      Log out
+                    </button>
+                  ) : (
+                    <button onClick={() => setLoginOpen(true)} className={btn}>
+                      Link account
+                    </button>
+                  )
+                }
+              >
+                <p className="mb-2 text-xs text-slate-400">
+                  {wfm.linked
+                    ? `Linked as ${wfm.name}. Your own orders and trading tools will use this account.`
+                    : 'Not linked. Prices already load without an account; linking will add your own orders and trading tools.'}
+                </p>
                 <Toggle
-                  on={settings.showRightPanel}
-                  onChange={(v) => updateSettings({ showRightPanel: v })}
-                  label="Show the timers & events panel"
+                  on={settings.autoTrackTrades}
+                  onChange={(v) => updateSettings({ autoTrackTrades: v })}
+                  label="Auto-track trades"
+                  hint="Marks warframe.market orders as sold when an in-game trade finishes"
                 />
                 <Toggle
-                  on={settings.preloadPrices}
-                  onChange={(v) => updateSettings({ preloadPrices: v })}
-                  label="Load all prices when the app starts"
-                  hint="Needed to sort relics by platinum value from the start. Turn off to load prices only as you scroll."
+                  on={settings.rankAware}
+                  onChange={(v) => updateSettings({ rankAware: v })}
+                  label="Take mod and arcane rank into account"
+                  hint="My orders and Compare: lowest sell prices and Compare use only orders of the same rank as yours"
+                />
+                <Toggle
+                  on={settings.inGameOnly}
+                  onChange={(v) => updateSettings({ inGameOnly: v })}
+                  label="In-game traders only in Buy / Sell"
+                  hint="Turn off to also show Online and Offline traders"
+                />
+                <Toggle
+                  on={settings.rememberWfmAuto}
+                  onChange={(v) => updateSettings({ rememberWfmAuto: v })}
+                  label="Remember the 'Auto' status on restart"
+                  hint="Off: Auto starts switched off each time, and your last picked status is used"
                 />
               </Section>
 
-              <Section title="Inventory & mastery">
+              <Section title="Data & loading">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <div className="text-sm">Mark inventory as old after</div>
@@ -667,30 +833,26 @@ export default function SettingsDialog({
                   hint="The inventory helper only runs when you press Refresh."
                 />
                 <Toggle
+                  on={settings.preloadPrices}
+                  onChange={(v) => updateSettings({ preloadPrices: v })}
+                  label="Load all prices when the app starts"
+                  hint="Needed to sort relics by platinum value from the start. Turn off to load prices only as you scroll."
+                />
+                <Toggle
                   on={settings.loadAllItems}
                   onChange={(v) => updateSettings({ loadAllItems: v })}
-                  label="Load all items at once on the Foundry page (no 'Show more')"
-                  hint="Can be slower on big lists"
-                />
-                <Toggle
-                  on={settings.hideFounders}
-                  onChange={(v) => updateSettings({ hideFounders: v })}
-                  label="Hide Founders Program items (Excalibur Prime, Skana Prime and Lato Prime)"
-                  hint="Items you own or have levelled still show"
-                />
-                <Toggle
-                  on={settings.formaLevels}
-                  onChange={(v) => updateSettings({ formaLevels: v })}
-                  label="Include levels that need formas in the Mastery Helper"
-                  hint="Off: rank 40 items count as done at 30, and the mastery progress bar drops to match"
+                  label="Load all items at once on the Foundry page"
+                  hint="No 'Show more' button; can be slower on big lists"
                 />
               </Section>
 
-              <Section title="Relic planner">
+              <Section title="Pages">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <div className="text-sm">Refinement shown on relic cards</div>
-                    <div className="text-xs text-slate-400">Also used when sorting by value</div>
+                    <div className="text-xs text-slate-400">
+                      Relic planner; also used when sorting by value
+                    </div>
                   </div>
                   <Dropdown
                     value={settings.cardRefinement}
@@ -701,173 +863,28 @@ export default function SettingsDialog({
                     }))}
                   />
                 </div>
-              </Section>
-
-              <Section
-                title="Warframe.market"
-                action={
-                  wfm.linked ? (
-                    <button
-                      onClick={() => {
-                        window.api.wfmLogout()
-                        setWfm({ linked: false })
-                      }}
-                      className={btn}
-                    >
-                      Log out
-                    </button>
-                  ) : (
-                    <button onClick={() => setLoginOpen(true)} className={btn}>
-                      Link account
-                    </button>
-                  )
-                }
-              >
-                <p className="mb-2 text-xs text-slate-400">
-                  {wfm.linked
-                    ? `Linked as ${wfm.name}. Your own orders and trading tools will use this account.`
-                    : 'Not linked. Prices already load without an account; linking will add your own orders and trading tools.'}
-                </p>
                 <Toggle
-                  on={settings.rankAware}
-                  onChange={(v) => updateSettings({ rankAware: v })}
-                  label="Take mod and arcane rank into account on My orders and Compare"
-                  hint="Lowest sell prices and Compare use only orders of the same rank as yours"
+                  on={settings.formaLevels}
+                  onChange={(v) => updateSettings({ formaLevels: v })}
+                  label="Include levels that need formas in the Mastery Helper"
+                  hint="Off: rank 40 items count as done at 30, and the mastery progress bar drops to match"
                 />
                 <Toggle
-                  on={settings.inGameOnly}
-                  onChange={(v) => updateSettings({ inGameOnly: v })}
-                  label="In-game traders only in Buy / Sell"
-                  hint="Turn off to also show Online and Offline traders"
+                  on={settings.hideFounders}
+                  onChange={(v) => updateSettings({ hideFounders: v })}
+                  label="Hide Founders Program items"
+                  hint="Excalibur Prime, Skana Prime and Lato Prime; items you own or have levelled still show"
                 />
                 <Toggle
-                  on={settings.rememberWfmAuto}
-                  onChange={(v) => updateSettings({ rememberWfmAuto: v })}
-                  label="Remember warframe.market 'Auto' status when ToxicFrame restarts"
-                  hint="Off: Auto starts switched off each time, and your last picked status is used"
+                  on={settings.autoOpenArbi}
+                  onChange={(v) => updateSettings({ autoOpenArbi: v })}
+                  label="Switch to the Arbitrations Live tab when a run starts"
                 />
               </Section>
             </>
           )}
 
-          {tab === 'overlays' && (
-            <>
-              <Notice>
-                Overlays only show when Warframe runs in borderless windowed mode. They open by
-                themselves on the relic and reward screens; the hotkeys below open Recommended
-                relics at any time and let you click on an open overlay (scroll, close).
-              </Notice>
-              <Section title="Relics">
-                <Toggle
-                  on={settings.overlayRewards}
-                  onChange={(v) => updateSettings({ overlayRewards: v })}
-                  label="Relic rewards overlay"
-                  hint="Plat, ducats and how many you own for each reward card"
-                />
-                <Toggle
-                  on={settings.overlayRecommend}
-                  onChange={(v) => updateSettings({ overlayRecommend: v })}
-                  label="Recommended relics overlay"
-                  hint="Uses the filters saved with Apply filters to overlay on the Relic planner"
-                />
-              </Section>
-              <Section title="Rivens">
-                <Toggle
-                  on={settings.overlayRiven}
-                  onChange={(v) => updateSettings({ overlayRiven: v })}
-                  label="Riven overlay"
-                  hint="Grades, similar listings and suggested rolls beside the riven card on the riven cycle screen"
-                />
-              </Section>
-              <Section title="Behaviour">
-                <Toggle
-                  on={settings.overlayKeepTabbed}
-                  onChange={(v) => updateSettings({ overlayKeepTabbed: v })}
-                  label="Keep overlays when tabbed out"
-                  hint="Open panels stay on top of other apps after you alt-tab out of Warframe (they are not re-read until you return)"
-                />
-              </Section>
-              <Section title="Preview">
-                <OverlayPreview />
-              </Section>
-              <Section title="Appearance">
-                <Slider
-                  label="Relics size (%)"
-                  min={75}
-                  max={175}
-                  value={settings.recommendSize}
-                  onChange={(v) => updateSettings({ recommendSize: v })}
-                />
-                <Slider
-                  label="Relics opacity (%)"
-                  min={40}
-                  max={100}
-                  value={settings.recommendOpacity}
-                  onChange={(v) => updateSettings({ recommendOpacity: v })}
-                />
-                <Slider
-                  label="Relics rows shown"
-                  min={1}
-                  max={4}
-                  value={settings.recommendRows}
-                  onChange={(v) => updateSettings({ recommendRows: v })}
-                />
-                <label className="flex items-center gap-3 py-1.5 text-sm">
-                  <span className="w-40">Relics corner</span>
-                  <Dropdown
-                    size="sm"
-                    value={settings.recommendCorner}
-                    onChange={(v) =>
-                      updateSettings({ recommendCorner: v as typeof settings.recommendCorner })
-                    }
-                    options={[
-                      { value: 'top-right', label: 'Top right' },
-                      { value: 'bottom-right', label: 'Bottom right' },
-                      { value: 'bottom-left', label: 'Bottom left' }
-                    ]}
-                  />
-                </label>
-                <Slider
-                  label="Reward cards size (%)"
-                  min={75}
-                  max={150}
-                  value={settings.rewardsSize}
-                  onChange={(v) => updateSettings({ rewardsSize: v })}
-                />
-                <Slider
-                  label="Reward cards opacity (%)"
-                  min={40}
-                  max={100}
-                  value={settings.rewardsOpacity}
-                  onChange={(v) => updateSettings({ rewardsOpacity: v })}
-                />
-              </Section>
-              <Section title="Hotkeys">
-                <OverlayHotkeys />
-              </Section>
-              <Section title="Warframe menu scale">
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  Match the Menu Scale setting in Warframe (Options, Interface)
-                  <input
-                    type="number"
-                    min={50}
-                    max={100}
-                    value={settings.menuScale}
-                    onChange={(e) => updateSettings({ menuScale: Number(e.target.value) || 0 })}
-                    onBlur={() =>
-                      updateSettings({
-                        menuScale: Math.min(
-                          100,
-                          Math.max(50, Math.round(settings.menuScale) || 100)
-                        )
-                      })
-                    }
-                    className="w-20 border border-white/15 bg-slate-900 px-2 py-1 text-right outline-none"
-                  />
-                </label>
-              </Section>
-            </>
-          )}
+          {tab === 'overlays' && <OverlaysTab btn={btn} />}
 
           {tab === 'notifications' && <NotificationsTab btn={btn} />}
 

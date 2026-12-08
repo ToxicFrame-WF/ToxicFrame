@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-system-hour12"
+description = "Enables the system_hour12 command without any pre-configured scope."
+commands.allow = ["system_hour12"]
+
+[[permission]]
+identifier = "deny-system-hour12"
+description = "Denies the system_hour12 command without any pre-configured scope."
+commands.deny = ["system_hour12"]

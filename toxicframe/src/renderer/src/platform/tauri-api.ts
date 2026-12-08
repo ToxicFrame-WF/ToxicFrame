@@ -1,5 +1,6 @@
-import { getCurrentWindow, availableMonitors, currentMonitor } from '@tauri-apps/api/window'
-import { PhysicalPosition } from '@tauri-apps/api/dpi'
+import { getCurrentWindow, availableMonitors, primaryMonitor } from '@tauri-apps/api/window'
+import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi'
+import { fitInto, monitorLabels, titleBarOnScreen, type Screen } from '../monitors'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { invoke } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
@@ -90,8 +91,11 @@ const CHANNELS: Record<string, string> = {
   setNotifyConfig: 'notify:setConfig',
   testNotify: 'notify:test',
   getOverlayState: 'overlay:get',
+  getPanelState: 'overlay:panelState',
+  resetOverlayPositions: 'overlay:resetPositions',
   getOverlayHotkeys: 'overlay:getHotkeys',
-  setOverlayHotkey: 'overlay:setHotkey'
+  setOverlayHotkey: 'overlay:setHotkey',
+  pauseHotkeys: 'overlay:pauseHotkeys'
 }
 
 // on* members that are real: api name -> backend event (payload goes to the callback as is)
@@ -108,7 +112,9 @@ const EVENTS: Record<string, string> = {
   onInventory: 'inventory:updated',
   onFinderPrefill: 'finder:prefill',
   onNavigate: 'nav:page',
-  onOverlayState: 'overlay:state'
+  onOverlayState: 'overlay:state',
+  onPanelData: 'panel:data',
+  onPanelInteractive: 'panel:interactive'
 }
 for (const [name, channel] of Object.entries(CHANNELS)) {
   ported[name] = (...args: unknown[]) => rpc(channel, ...args)
@@ -117,54 +123,84 @@ for (const [name, channel] of Object.entries(CHANNELS)) {
 ported.findSimilarRiven = (f: never) => void rpc('riven:find', f)
 ported.notify = (n: never) => void rpc('notify:send', n)
 ported.closeOverlay = () => void rpc('overlay:close')
+ported.panelSize = (n: never, w: never, h: never) => void rpc('overlay:panelSize', n, w, h)
 ported.previewOverlay = (k: never) => void rpc('overlay:preview', k)
 ported.simulateGameEvent = (ev: never) => void rpc('overlay:simulate', ev)
 
 // Window controls belong to the page in Tauri.
-// The settings page mirrors closeWarning / moveToSecondary here through setAppPrefs.
+// The settings page mirrors closeWarning / startMonitor here through setAppPrefs.
 let closeWarning = false
 let closeToTray = false
-let moveToSecondary = false
-let secondaryDone = false
-async function toSecondary(): Promise<void> {
-  const [here, all] = [await currentMonitor(), await availableMonitors()]
-  const other = all.find((m) => m.name !== here?.name || m.position.x !== here.position.x)
-  if (!other) return
+let startMonitor = getSettings().startMonitor
+async function screens(): Promise<Screen[]> {
+  const [all, main] = await Promise.all([availableMonitors(), primaryMonitor()])
+  return all.map((m) => ({
+    name: m.name ?? '',
+    rect: { ...m.position, ...m.size },
+    area: { ...m.workArea.position, ...m.workArea.size },
+    primary: m.name === main?.name
+  }))
+}
+// Opens the main window maximized on a monitor (owner's choice); its normal size is shrunk to fit
+// there, so un-maximizing keeps it on that monitor. false when that monitor is not connected.
+async function placeOn(name: string): Promise<boolean> {
+  const target = (await screens()).find((s) => s.name === name)
+  if (!target) return false
   const w = getCurrentWindow()
-  const size = await w.outerSize()
-  await w.setPosition(
-    new PhysicalPosition(
-      Math.round(other.position.x + (other.size.width - size.width) / 2),
-      Math.round(other.position.y + (other.size.height - size.height) / 2)
+  if (await w.isMaximized()) await w.unmaximize()
+  const [outer, inner] = await Promise.all([w.outerSize(), w.innerSize()])
+  const r = fitInto(outer, target.area)
+  // setSize is the inner size: leave room for the frame (Windows' invisible resize borders)
+  await w.setSize(
+    new PhysicalSize(
+      r.width - (outer.width - inner.width),
+      r.height - (outer.height - inner.height)
     )
   )
+  await w.setPosition(new PhysicalPosition(r.x, r.y))
+  await w.maximize()
+  return true
+}
+// a saved place with the title bar off every monitor (e.g. an unplugged one): back to the main one
+async function rescueOffScreen(): Promise<void> {
+  const w = getCurrentWindow()
+  const [pos, size, all] = await Promise.all([w.outerPosition(), w.outerSize(), screens()])
+  if (
+    titleBarOnScreen(
+      { ...pos, ...size },
+      all.map((s) => s.area)
+    )
+  )
+    return
+  const main = all.find((s) => s.primary) ?? all[0]
+  if (main) await placeOn(main.name)
 }
 ported.setAppPrefs = (p: {
   closeWarning?: boolean
   closeToTray?: boolean
-  moveToSecondary?: boolean
+  startMonitor?: string
 }) => {
   closeWarning = !!p?.closeWarning
   if (!!p?.closeToTray !== closeToTray || p?.closeToTray === undefined) {
     closeToTray = !!p?.closeToTray
     void invoke('set_close_to_tray', { on: closeToTray }).catch(() => {})
   }
-  moveToSecondary = !!p?.moveToSecondary
-  // once per launch, and only on the very first run: after that the window-state plugin
-  // restores the saved place (shortcut: a flag in localStorage stands in for "no saved state")
-  if (moveToSecondary && !secondaryDone) {
-    secondaryDone = true
-    let placed = false
-    try {
-      placed = !!localStorage.getItem('tf-window-placed')
-      localStorage.setItem('tf-window-placed', '1')
-    } catch {
-      /* private storage: treat as first run */
-    }
-    if (!placed) void toSecondary().catch(() => {})
+  // a newly picked monitor applies right away (the start is handled below)
+  const pick = p?.startMonitor ?? ''
+  if (pick !== startMonitor) {
+    startMonitor = pick
+    if (pick) void placeOn(pick).catch(() => {})
   }
   void rpc('prefs:set', p)
 }
+// every start: onto the picked monitor; otherwise, or when it is gone, only make sure the
+// restored window can still be grabbed (settings.ts loads before window.api, so not via setAppPrefs)
+// main window only: the overlay panels load this page too
+if (getCurrentWindow().label === 'main')
+  void (async () => {
+    if (!(startMonitor && (await placeOn(startMonitor)))) await rescueOffScreen()
+  })().catch(() => {})
+ported.listMonitors = async () => monitorLabels(await screens())
 ported.minimizeWindow = () => void getCurrentWindow().minimize()
 ported.maximizeWindow = () => void getCurrentWindow().toggleMaximize()
 ported.closeWindow = () => void getCurrentWindow().close()
@@ -261,7 +297,7 @@ if ('__TAURI_INTERNALS__' in window) {
 }
 
 // once, main window only: bring in the Electron build's settings.json (copied by the Rust migration)
-if ('__TAURI_INTERNALS__' in window && location.hash !== '#overlay') {
+if ('__TAURI_INTERNALS__' in window) {
   void (async () => {
     try {
       if (getCurrentWindow().label !== 'main' || localStorage.getItem('toxicframe.settings')) return

@@ -585,6 +585,11 @@ body {
 :root.tf-overlay body {
   background: transparent !important;
 }
+/* a panel window is sized to its panel: never scroll the page */
+:root.tf-overlay,
+:root.tf-overlay body {
+  overflow: hidden;
+}
 :root.tf-overlay body::after {
   display: none !important;
 }
@@ -599,11 +604,15 @@ body {
       rgb(8 7 11 / var(--tf-bg-alpha, 0.9)) 100%
     );
 }
-/* over the game the cards rest in the app's unlit cyan; a lit card (the best reward) only steps
-   up a little, since full cyan is harsh on HDR screens */
+/* over the game the cards rest in the app's unlit cyan; the lit card (the best reward) looks like
+   the app's "Order posted" button: dark green fill and glow, tab and line bright as the cyan cards' */
 :root.tf-overlay .nc-card[data-on] > .nc-tab {
-  background: #4cc6cd;
+  background: #34d399; /* bright like the cyan tabs, so the lit card's tab stands out */
 }
 :root.tf-overlay .nc-card[data-on] > .nc-card-body {
-  border-color: #4cc6cd;
+  border-color: #34d399;
+  box-shadow: 0 0 12px rgb(52 211 153 / 0.45);
+}
+:root.tf-overlay .nc-card[data-on] .nc-screen {
+  background: rgb(6 44 34 / var(--tf-bg-alpha, 0.9));
 }

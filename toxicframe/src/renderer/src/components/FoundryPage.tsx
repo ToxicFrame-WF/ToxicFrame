@@ -1,5 +1,6 @@
 import { SearchBox } from './SearchBox'
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useGrowingList } from '../hooks/useGrowingList'
 import * as cache from '../apiCache'
 import { partCounter, useInventory } from '../hooks/useInventory'
@@ -444,13 +445,20 @@ function ShardStrip({
   shards: Installed[]
   defs: ArchonShard[]
 }): React.JSX.Element {
-  const [hover, setHover] = useState(false)
+  // fixed to the window and portaled into main: the card grid and the page's clip-path cut it off otherwise
+  const [at, setAt] = useState<{ left: number; bottom: number } | null>(null)
   const byColor = new Map(defs.map((d) => [d.color, d]))
   return (
     <div
       className="absolute -bottom-1 left-0 z-10"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
+      onMouseEnter={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        setAt({
+          left: Math.min(r.left, window.innerWidth - 336),
+          bottom: window.innerHeight - r.top + 8
+        })
+      }}
+      onMouseLeave={() => setAt(null)}
     >
       <button
         onClick={(e) => {
@@ -469,35 +477,44 @@ function ShardStrip({
           )
         })}
       </button>
-      {hover && (
-        <div className="absolute bottom-full left-0 z-30 mb-2 w-80 rounded-xl border border-slate-600 bg-slate-800 p-3 shadow-2xl">
-          <div className="mb-2 text-center text-sm font-semibold">Installed Archon shards</div>
-          <div className="space-y-2">
-            {shards.map((s, i) => {
-              const d = byColor.get(s.color)
-              const eff = effectFor(s, d)
-              return (
-                <div key={i} className="flex items-center gap-3">
-                  {d && <ShardIcon shard={d} tau={s.tau} size={30} />}
-                  <div className="min-w-0">
-                    <div className="text-[11px] text-slate-300">
-                      {s.tau ? 'Tauforged ' : ''}
-                      {s.color} Archon Shard
-                    </div>
-                    <div className="text-sm font-semibold">
-                      {eff.value
-                        ? /[a-z]/i.test(eff.value)
-                          ? eff.value
-                          : `${eff.value} ${eff.name.toLowerCase()}`
-                        : eff.name}
-                    </div>
-                  </div>
+      {at &&
+        createPortal(
+          <section
+            role="tooltip"
+            className="nc-dialog-card pointer-events-none fixed z-50 w-80 text-left"
+            style={at}
+          >
+            <NcCard title="Installed Archon shards">
+              <div className="p-3">
+                <div className="space-y-2">
+                  {shards.map((s, i) => {
+                    const d = byColor.get(s.color)
+                    const eff = effectFor(s, d)
+                    return (
+                      <div key={i} className="flex items-center gap-3">
+                        {d && <ShardIcon shard={d} tau={s.tau} size={30} />}
+                        <div className="min-w-0">
+                          <div className="text-[11px] text-slate-300">
+                            {s.tau ? 'Tauforged ' : ''}
+                            {s.color} Archon Shard
+                          </div>
+                          <div className="text-sm font-semibold">
+                            {eff.value
+                              ? /[a-z]/i.test(eff.value)
+                                ? eff.value
+                                : `${eff.value} ${eff.name.toLowerCase()}`
+                              : eff.name}
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
+              </div>
+            </NcCard>
+          </section>,
+          document.querySelector('main') ?? document.body
+        )}
     </div>
   )
 }

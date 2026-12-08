@@ -81,6 +81,7 @@ export interface PlanFilters {
   players: number
   allParts: Tri
   allItems: Tri
+  requiem: Tri // 'no': hide Requiem relics unless the Requiem tier is picked (no one opens them in Omnia)
 }
 export const DEFAULT_PLAN_FILTERS: PlanFilters = {
   tier: 'All',
@@ -92,7 +93,8 @@ export const DEFAULT_PLAN_FILTERS: PlanFilters = {
   favFilter: 'any',
   players: 1,
   allParts: 'any',
-  allItems: 'any'
+  allItems: 'any',
+  requiem: 'any'
 }
 
 export interface PlanCtx {
@@ -150,6 +152,9 @@ export function planRelics(
   const list = relics.filter(
     (r) =>
       (f.tier === 'All' || r.tier === f.tier) &&
+      (f.requiem === 'any' ||
+        f.tier === 'Requiem' ||
+        (r.tier === 'Requiem') === (f.requiem === 'yes')) &&
       (f.vaulted === 'any' || r.vaulted === (f.vaulted === 'yes')) &&
       (f.ownership === 'all' || ownedOf(r) > 0 === (f.ownership === 'owned')) &&
       (f.copies10 === 'any' || ownedOf(r) >= 10 === (f.copies10 === 'yes')) &&

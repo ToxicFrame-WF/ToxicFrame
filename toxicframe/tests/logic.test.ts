@@ -1624,6 +1624,14 @@ test('planRelics: relics with a price still loading rank last, not as 0p', async
     ids.map((p) => p.relic.id),
     ['hi', 'lo', 'err', 'none']
   )
+  // Requiem "no": hidden on All, still shown when the Requiem tier is picked
+  const req = { ...(relic('req') as object), tier: 'Requiem' } as never
+  const run = (f: object): string[] =>
+    planRelics([relic('hi'), req], { ...DEFAULT_PLAN_FILTERS, ...f }, ctx).map((p) => p.relic.id)
+  assert.deepEqual(run({ requiem: 'no' }), ['hi'])
+  assert.deepEqual(run({ requiem: 'no', tier: 'Requiem' }), ['req'])
+  assert.deepEqual(run({ requiem: 'yes' }), ['req'])
+  assert.equal(run({}).length, 2)
 })
 
 test('planRelics: owned refinement, filters, sorts, favorites', async () => {
@@ -1703,6 +1711,7 @@ test('eraFromText reads the relic picker era label', () => {
   assert.equal(eraFromText('LITH ERA'), 'Lith')
   assert.equal(eraFromText('ALL'), 'All') // the all-eras tab
   assert.equal(eraFromText('  requiem era '), 'Requiem')
+  assert.equal(eraFromText('REQUIEM'), 'Requiem') // the Requiem tab has no ERA
   assert.equal(eraFromText('OMNIA ERA'), null)
   assert.equal(eraFromText('VOID RELICS'), null)
 })
@@ -1862,6 +1871,15 @@ test('riven card text: faction line without its x, wrapped two-name label', () =
   assert.deepEqual(
     d.stats.map((s) => s.tag),
     ['WeaponFreezeDamageMod', 'WeaponMeleeFinisherDamageMod', 'WeaponFactionDamageCorpus']
+  )
+  // the Confirm animation covered "x0.57": "Damage to Grineer" is not glued onto the stat above
+  const g = parseRivenText(
+    ['Skiajati Locti-', 'purades', 'x1.52 Damage to Infested', 'Damage to Grineer'],
+    ['Skiajati']
+  )
+  assert.deepEqual(
+    g.stats.map((s) => s.text),
+    ['x1.52 Damage to Infested']
   )
   // the faded card: "%" read as "6"; Range stays flat
   const c = parseRivenText(

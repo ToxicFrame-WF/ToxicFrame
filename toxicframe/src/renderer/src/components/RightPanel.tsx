@@ -15,6 +15,9 @@ import Pic from './Pic'
 import DucatIcon from './DucatIcon'
 import wfmLogo from '../assets/wfm-logo.png'
 import BuySell from './BuySell'
+import CycleAlertPicker from './CycleAlertPicker'
+import { STATE_COLOR } from '../cycleAlerts'
+import FissureAlertsEditor from './FissureAlertsEditor'
 
 type Tab = 'timers' | 'fissures' | 'trade'
 const TABS: { id: Tab; label: string }[] = [
@@ -53,16 +56,6 @@ function TabIcon({ id }: { id: Tab }): React.JSX.Element {
 }
 
 const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s)
-const STATE_COLOR: Record<string, string> = {
-  day: 'text-amber-300',
-  night: 'text-sky-300',
-  warm: 'text-orange-300',
-  cold: 'text-sky-300',
-  fass: 'text-orange-300',
-  vome: 'text-violet-300',
-  corpus: 'text-sky-300',
-  grineer: 'text-red-300'
-}
 // Duviri's mood cycle, in order
 const DUVIRI = ['sorrow', 'fear', 'joy', 'anger', 'envy']
 const card = 'rounded-xl border border-slate-700 bg-slate-800 p-3'
@@ -353,6 +346,85 @@ function PanelPopup({
           document.body
         )}
     </div>
+  )
+}
+
+// A bell that opens a clickable pop-up beside the panel (the hover pop-ups above can't be
+// clicked); closes with the ✕, Escape or a click outside. Lit while alerts are set.
+function BellPopup({
+  title,
+  on,
+  children
+}: {
+  title: string
+  on: boolean
+  children: React.ReactNode
+}): React.JSX.Element {
+  const bell = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
+  const open = pos !== null
+  useEffect(() => {
+    if (!open) return
+    const down = (e: MouseEvent): void => {
+      const t = e.target as Node
+      // a Dropdown inside draws its list outside the pop-up (role="listbox"): still inside
+      const inList = t instanceof Element && t.closest('[role="listbox"]')
+      if (!pop.current?.contains(t) && !bell.current?.contains(t) && !inList) setPos(null)
+    }
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setPos(null)
+    }
+    document.addEventListener('mousedown', down)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('mousedown', down)
+      document.removeEventListener('keydown', key)
+    }
+  }, [open])
+  // once drawn, move it up just enough to stay on screen
+  useLayoutEffect(() => {
+    const el = pop.current
+    if (!pos || !el) return
+    const top = Math.max(8, Math.min(pos.top, window.innerHeight - el.offsetHeight - 8))
+    if (top !== pos.top) setPos({ ...pos, top })
+  }, [pos])
+  return (
+    <>
+      <button
+        ref={bell}
+        onClick={() => {
+          const r = bell.current?.getBoundingClientRect()
+          setPos(open || !r ? null : { top: r.top, right: window.innerWidth - r.left + 8 })
+        }}
+        title={title}
+        aria-expanded={open}
+        className={`shrink-0 ${on ? 'text-cyan-300 hover:text-cyan-200' : 'text-slate-300 hover:text-white'}`}
+      >
+        <Icon name="bell" />
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={pop}
+            style={{ position: 'fixed', top: pos.top, right: pos.right, maxHeight: '85vh' }}
+            className="nc-pop z-[60] w-[28rem] max-w-[60vw] overflow-y-auto rounded-xl border border-slate-600 bg-slate-900 p-3 text-slate-100 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-semibold">{title}</span>
+              <button
+                onClick={() => setPos(null)}
+                aria-label="Close"
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            {children}
+          </div>,
+          document.body
+        )}
+    </>
   )
 }
 
@@ -863,12 +935,21 @@ function TimersTab({
   const [openBounties, setOpenBounties] = usePersisted<string[]>('Bounties.open', [])
   const mood = ws.duviri?.state.toLowerCase() ?? ''
   const next = DUVIRI[(DUVIRI.indexOf(mood) + 1) % DUVIRI.length]
+  const cycleAlertsOn = useSettings().cycleAlerts.picks.length > 0
   return (
     <div className="space-y-3">
       <TopCards ws={ws} now={now} />
 
       <div className={`${card} space-y-3`}>
-        <div className="font-semibold">World cycles</div>
+        <div className="flex items-center justify-between">
+          <span className="font-semibold">World cycles</span>
+          <BellPopup title="World cycle reminders" on={cycleAlertsOn}>
+            <CycleAlertPicker />
+            <p className="mt-2 text-xs text-slate-400">
+              Notifies before the chosen state starts. Where it goes: Settings › Notifications.
+            </p>
+          </BellPopup>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <CycleCard title="Earth" sub="Cetus cycle" planet="earth" data={ws.cetus} now={now} />
           <CycleCard title="Orb Vallis" sub="Venus" planet="venus" data={ws.vallis} now={now} />
@@ -886,7 +967,14 @@ function TimersTab({
           <div>
             <div className="font-semibold">Duviri</div>
             <div className="text-sm text-slate-300">
-              {ws.duviri ? `${cap(mood)}, next ${cap(next)}` : '—'}
+              {ws.duviri ? (
+                <>
+                  <span className={`font-semibold ${STATE_COLOR[mood] ?? ''}`}>{cap(mood)}</span>,
+                  next <span className={STATE_COLOR[next] ?? ''}>{cap(next)}</span>
+                </>
+              ) : (
+                '—'
+              )}
             </div>
           </div>
           <span className="font-bold">{ws.duviri ? timeLeft(ws.duviri.expiry, now) : '—'}</span>
@@ -1041,6 +1129,7 @@ function FissuresTab({ ws }: { ws: WorldState }): React.JSX.Element {
   const [mode, setMode] = useState<FissureMode>('both')
   const [tier, setTier] = useState('')
   const [fastOnly, setFastOnly] = usePersisted('Fissures.fastOnly', false)
+  const alertsOn = useSettings().fissureAlerts.rules.length > 0
 
   const list = ws.fissures
     .filter((f) =>
@@ -1098,6 +1187,9 @@ function FissuresTab({ ws }: { ws: WorldState }): React.JSX.Element {
         >
           Fast
         </button>
+        <BellPopup title="Fissure alerts" on={alertsOn}>
+          <FissureAlertsEditor />
+        </BellPopup>
       </div>
 
       <div className="space-y-1.5">

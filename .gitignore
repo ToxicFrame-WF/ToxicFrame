@@ -27,3 +27,10 @@ toxicframe/tests/fixtures/reward-screen-*.png
 .scratch/tauri/spike/selftest.json
 toxicframe/src-tauri/target/
 toxicframe/src-tauri/gen/
+
+# Overlay/OCR redo spikes: build output and downloaded OCR models
+.scratch/redo/**/target/
+.scratch/redo/**/gen/
+.scratch/redo/**/node_modules/
+.scratch/redo/**/models/
+.scratch/redo/shots/

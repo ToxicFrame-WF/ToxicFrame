@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { FissureRule } from './fissureAlerts'
 
 export type Refinement = 'Intact' | 'Exceptional' | 'Flawless' | 'Radiant'
 export interface AlertSettings {
@@ -34,16 +35,17 @@ export interface Settings {
   overlayRewards: boolean // in-game relic reward prices
   overlayRiven: boolean // in-game riven grades and listings
   overlayKeepTabbed: boolean // overlays stay up when alt-tabbed out
+  overlayInCapture: boolean // overlays show in screenshots and streams
   autoOpenArbi: boolean // switch to the Arbitrations > Live tab when a run starts
   recommendSize: number // percent, 75-175
   recommendOpacity: number // percent, 40-100
-  recommendCorner: 'top-right' | 'bottom-right' | 'bottom-left'
   recommendRows: number // rows shown before the list scrolls, 1-4
   rewardsSize: number // percent, 75-150
   rewardsOpacity: number // percent, 40-100
+  rivenSize: number // percent, 75-150
   menuScale: number // the game's Menu Scale, so the reward reader finds the names
   dealAlert: number // Market activity: notify about live deals worth at least this much (0 = off)
-  moveToSecondary: boolean
+  startMonitor: string // monitor name the main window moves to at start ('' = stay where it was)
   enableStats: boolean
   inGameOnly: boolean // Buy / Sell: only list traders who are in game
   rememberWfmAuto: boolean // keep warframe.market 'Auto' status on across restarts
@@ -63,6 +65,7 @@ export interface Settings {
   hideFounders: boolean // Mastery: skip the Founders items unless owned or levelled
   formaLevels: boolean // Mastery: count levels 31-40 that need formas
   arbPrefs: ArbPrefs
+  fissureAlerts: { rules: FissureRule[]; fired: string[] }
   cycleAlerts: { minutes: number; picks: string[] } // picks: "cetus:night" = notify before it starts
   newItemsHidden: string[] // New items toast: hidden "mod:Common" or whole group "mod:*"
   newItemsResourceOnly: string[] // New items toast: report only these resources (unique names); empty = all
@@ -84,15 +87,16 @@ const DEFAULTS: Settings = {
   overlayRewards: true,
   overlayRiven: true,
   overlayKeepTabbed: false,
+  overlayInCapture: false,
   autoOpenArbi: true,
   menuScale: 100,
   recommendSize: 125,
   recommendOpacity: 90,
-  recommendCorner: 'top-right',
   recommendRows: 2,
   rewardsSize: 100,
   rewardsOpacity: 90,
-  moveToSecondary: false,
+  rivenSize: 100,
+  startMonitor: '',
   enableStats: true,
   inGameOnly: true,
   rememberWfmAuto: true,
@@ -124,6 +128,7 @@ const DEFAULTS: Settings = {
     showInTimers: true
   },
   cycleAlerts: { minutes: 3, picks: [] },
+  fissureAlerts: { rules: [], fired: [] },
   arbReminders: [],
   newItemsHidden: [],
   newItemsResourceOnly: []
@@ -155,6 +160,7 @@ function merge(saved: unknown): Settings {
   s.alerts = keep(DEFAULTS.alerts, o.alerts)
   s.arbPrefs = keep(DEFAULTS.arbPrefs, o.arbPrefs)
   s.cycleAlerts = keep(DEFAULTS.cycleAlerts, o.cycleAlerts)
+  s.fissureAlerts = keep(DEFAULTS.fissureAlerts, o.fissureAlerts)
   return s
 }
 
@@ -174,13 +180,14 @@ function syncMain(prev: Settings | null, s: Settings): void {
     prev &&
     prev.closeWarning === s.closeWarning &&
     prev.closeToTray === s.closeToTray &&
-    prev.moveToSecondary === s.moveToSecondary &&
+    prev.startMonitor === s.startMonitor &&
     prev.autoTrackTrades === s.autoTrackTrades &&
     prev.dealAlert === s.dealAlert &&
     prev.overlayRecommend === s.overlayRecommend &&
     prev.overlayRewards === s.overlayRewards &&
     prev.overlayRiven === s.overlayRiven &&
     prev.overlayKeepTabbed === s.overlayKeepTabbed &&
+    prev.overlayInCapture === s.overlayInCapture &&
     prev.autoOpenArbi === s.autoOpenArbi &&
     prev.menuScale === s.menuScale &&
     prev.manualInventory === s.manualInventory &&
@@ -191,13 +198,14 @@ function syncMain(prev: Settings | null, s: Settings): void {
     window.api?.setAppPrefs({
       closeWarning: s.closeWarning,
       closeToTray: s.closeToTray,
-      moveToSecondary: s.moveToSecondary,
+      startMonitor: s.startMonitor,
       autoTrackTrades: s.autoTrackTrades,
       dealAlert: s.dealAlert,
       overlayRecommend: s.overlayRecommend,
       overlayRewards: s.overlayRewards,
       overlayRiven: s.overlayRiven,
       overlayKeepTabbed: s.overlayKeepTabbed,
+      overlayInCapture: s.overlayInCapture,
       autoOpenArbi: s.autoOpenArbi,
       menuScale: s.menuScale,
       manualInventory: s.manualInventory,

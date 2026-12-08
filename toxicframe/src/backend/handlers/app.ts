@@ -1,6 +1,6 @@
 import { setPrefsFromRenderer } from '../appPrefs'
 import { platform } from '../platform/platform'
-import { getMaskedConfig, notify, setNotifyConfig, testNotify } from '../notify'
+import { RENDERER_KINDS, getMaskedConfig, notify, setNotifyConfig, testNotify } from '../notify'
 
 // Notification and prefs channels, shared by Electron and Tauri. Electron-free.
 // SEND_ONLY ones are fire-and-forget (ipcRenderer.send); the rest answer calls.
@@ -10,7 +10,7 @@ export const appHandlers: Record<string, (...args: never[]) => unknown> = {
   'notify:test': () => testNotify(),
   'notify:send': (n: { kind?: string; title: unknown; body: unknown; discord?: string }) => {
     // renderer may only raise its own kinds, and never pass a click handler
-    if (['arbitration', 'reward', 'cycle'].includes(n?.kind ?? ''))
+    if (RENDERER_KINDS.includes(n?.kind ?? ''))
       notify({
         kind: n.kind as 'arbitration',
         title: String(n.title),
@@ -35,5 +35,6 @@ export const SEND_ONLY = new Set([
   'riven:find',
   'overlay:close',
   'overlay:preview',
+  'overlay:panelSize',
   'overlay:simulate'
 ])

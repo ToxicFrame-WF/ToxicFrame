@@ -58,9 +58,12 @@ export const oddsText = (o?: { cycles: number; kuva: number }): string =>
     : ''
 
 // The cycle button text ("CYCLE FOR 3,500") -> kuva; undefined when it does not read.
+// OCR puts noise where the Kuva icon is and can read a 0 as "o"; only a price on the ladder (or
+// double it: locked) counts, so noise can't make up a cost
 export const parseCycleCost = (text: string): number | undefined => {
-  const n = Number(/FOR\s*(\d[\d,. ]*)/i.exec(text)?.[1]?.replace(/\D/g, ''))
-  return n >= 100 ? n : undefined
+  const tail = /FOR(.*)/is.exec(text)?.[1] ?? ''
+  const n = Number(tail.replace(/o/gi, '0').replace(/\D/g, ''))
+  return LADDER.includes(n) || LADDER.includes(n / 2) ? n : undefined
 }
 // A manual lock doubles the cost, so a price off the ladder whose half is on it means "locked".
 // shortcut: 2000 is on the ladder and also 2 x 1000, read as unlocked.

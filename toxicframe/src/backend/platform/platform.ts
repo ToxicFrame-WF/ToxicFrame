@@ -16,7 +16,7 @@ export interface Rect {
   width: number
   height: number
 }
-/** A monitor. `bounds` is in the host's own units and only goes back into overlayWindow.place(). */
+/** A monitor. `bounds` is in the host's own units. */
 export interface DisplayInfo {
   id: string
   scaleFactor: number
@@ -36,6 +36,10 @@ export interface GameArea {
 /** A screenshot of a game area. box() cuts a part (coordinates in this shot's pixels) into a PNG
  * file for OCR, enlarged 2x and optionally inverted where the host can, and returns its path. */
 export interface Shot {
+  /** Id of the shot kept in Rust (what `ocr.read` / `ocr.colors` take). */
+  readonly id: number
+  /** Frees the shot kept in Rust (optional: fakes and old hosts have none). */
+  release?(): void
   width: number
   height: number
   box(
@@ -44,43 +48,35 @@ export interface Shot {
     o?: { invert?: boolean }
   ): Promise<string>
 }
-/** The OCR child process (PowerShell). Lines are what it prints after its ready line. */
-export interface OcrProcess {
-  /** Starts a fresh child (replacing any old one); resolves when it is ready, rejects if it never was. */
-  start(): Promise<void>
-  send(line: string): void
-  /** Kills the child; no onExit for it afterwards. */
-  stop(): void
-  onLine(cb: (line: string) => void): void
-  /** The current child died (not called after stop()). */
-  onExit(cb: () => void): void
+/** A box of a shot to OCR (shot pixels): enlarged `scale` (1..4) times, optionally inverted. */
+export interface OcrBox {
+  x: number
+  y: number
+  w: number
+  h: number
+  scale: number
+  invert: boolean
+}
+export interface PixelRect {
+  x: number
+  y: number
+  w: number
+  h: number
 }
 
 export interface Platform {
   appVersion: string
-  ocrProcess: OcrProcess
-  /** Linux: answers a '::fg' / '::rect' / png-path job without a child process (lines of text). */
-  ocrDirect?: (job: string, timeoutMs: number) => Promise<string[]>
   /** Process name without .exe and (with wantRect) client rect in physical px; null if unknown. */
   foregroundWindow(wantRect?: boolean): Promise<{ process: string; rect: Rect | null } | null>
   /** The monitor holding a physical-px screen rect (null: the primary one, whole screen). */
   locate(rect: Rect | null): Promise<GameArea>
   captureArea(area: GameArea, scale: number): Promise<Shot>
-  overlayWindow: {
-    /** Creates it hidden if it is not open. */
-    ensure(): void
-    /** Without taking focus from the game. */
-    show(): void
-    hide(): void
-    setClickable(on: boolean): void
-    place(display: DisplayInfo): void
-    destroy(): void
-  }
   hotkeys: {
     /** true = registered; false = taken by another app; rejects on an invalid key. */
     register(accel: string, cb: () => void): Promise<boolean>
     unregister(accel: string): Promise<void>
     unregisterAll(): Promise<void>
+    isRegistered(accel: string): Promise<boolean>
   }
   /** Absolute path inside the app data folder. */
   dataPath(...parts: string[]): string
@@ -124,6 +120,33 @@ export interface Platform {
     url: string,
     opts: { protocols?: string[]; headers?: Record<string, string> }
   ): PlatformSocket
+  /** In-process OCR over stored shots (src-tauri/src/ocr_win.rs). Rejects where unsupported. */
+  ocr: {
+    warm(): Promise<void>
+    /** One list of lines per box, same order; an unreadable box gives []. */
+    read(shotId: number, boxes: OcrBox[]): Promise<string[][]>
+    /** Mean RGB per rect. */
+    colors(shotId: number, rects: PixelRect[]): Promise<[number, number, number][]>
+  }
+  // --- overlay panel windows (redo B2) ---
+  panels: {
+    /** Creates the hidden window if missing. */
+    open(name: string): Promise<void>
+    close(name: string): Promise<void>
+    /** Without taking focus from the game. */
+    show(name: string): Promise<void>
+    hide(name: string): Promise<void>
+    /** Physical px, screen coordinates. */
+    place(name: string, r: Rect): Promise<void>
+    /** true: shows in screenshots and streams; false: left out of every capture. */
+    capture(name: string, visible: boolean): Promise<void>
+    /** Remembers the game window, makes these panels clickable and focuses the first. */
+    takeMouse(names: string[]): Promise<boolean>
+    /** Click-through again, focus back on the game. */
+    giveBack(): Promise<void>
+    onMoved(cb: (e: { name: string; x: number; y: number }) => void): () => void
+    onBlur(cb: (e: { name: string }) => void): () => void
+  }
 }
 
 let current: Platform | null = null

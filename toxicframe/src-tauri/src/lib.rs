@@ -1,8 +1,9 @@
 mod datafs;
 mod eelog;
 mod inventory;
+mod overlay;
 mod migrate;
-mod ocr;
+mod ocr_win;
 mod screen;
 mod procs;
 mod secrets;
@@ -33,7 +34,7 @@ pub fn run() {
         // main window only: the overlay is placed by code, the backend is hidden
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["overlay", "backend"])
+                .with_denylist(&["backend", "panel-recommend", "panel-rewards", "panel-riven", "panel-rivenNew"])
                 // main starts hidden and the page shows it once drawn (no empty blue window)
                 .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
                 .build(),
@@ -49,17 +50,21 @@ pub fn run() {
             datafs::fs_list,
             eelog::eelog_read,
             inventory::inventory_fetch,
-            ocr::ocr_start,
-            ocr::ocr_send,
-            ocr::ocr_stop,
             screen::capture_area,
             screen::shot_box,
             screen::shot_release,
-            screen::overlay_open,
-            screen::overlay_close,
-            screen::overlay_show,
-            screen::overlay_clickable,
             screen::foreground_window,
+            ocr_win::ocr_warm,
+            ocr_win::ocr_read,
+            ocr_win::shot_colors,
+            overlay::panel_open,
+            overlay::panel_close,
+            overlay::panel_show,
+            overlay::panel_hide,
+            overlay::panel_place,
+            overlay::panel_capture,
+            overlay::panel_take_mouse,
+            overlay::panel_give_back,
             procs::proc_running,
             secrets::secret_get,
             secrets::secret_set,
@@ -71,7 +76,6 @@ pub fn run() {
             tray::set_close_to_tray
         ])
         .manage(wsbridge::Sockets::default())
-        .manage(ocr::OcrProc::default())
         .manage(updates::Pending::default())
         .setup(|app| {
             // the overlay window is made only while Warframe runs (backend overlay.ts)

@@ -192,3 +192,13 @@ export function liveFlip(b: Best | undefined, med7: number): Live {
 export const LIVE_FRESH_MS = 60 * 60_000
 export const isFresh = (at: number | undefined, now: number): boolean =>
   typeof at === 'number' && now - at <= LIVE_FRESH_MS
+
+// complete sets you could build from owned parts: the scarcest part decides
+export function buildable(
+  parts: { slug: string; qty: number }[],
+  owned: Map<string, number>
+): number {
+  return parts.length
+    ? Math.min(...parts.map((p) => Math.floor((owned.get(p.slug) ?? 0) / (p.qty || 1))))
+    : 0
+}

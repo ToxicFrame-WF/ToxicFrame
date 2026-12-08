@@ -147,9 +147,10 @@ export default function RecommendPanel({
         ?.ItemCount ?? 0)
     : undefined
 
-  // sized like the game's UI, which scales with the window width (1 at 2560 px)
+  // sized like the game's UI, which scales with the monitor width (1 at 2560 px); not the
+  // window's: the panel window is only as wide as the panel
   const key = useInteractKey(visible)
-  const zoom = Math.max(0.75, window.innerWidth / 2560) * (recommendSize / 100)
+  const zoom = Math.max(0.75, window.screen.width / 2560) * (recommendSize / 100)
 
   return (
     <div

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-panel-place"
+description = "Enables the panel_place command without any pre-configured scope."
+commands.allow = ["panel_place"]
+
+[[permission]]
+identifier = "deny-panel-place"
+description = "Denies the panel_place command without any pre-configured scope."
+commands.deny = ["panel_place"]

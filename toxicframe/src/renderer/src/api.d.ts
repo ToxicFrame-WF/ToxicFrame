@@ -24,7 +24,15 @@ declare global {
   type UpdateResult = 'unsupported' | 'none' | 'installing' | 'declined' | 'error'
   type WfmPresence = 'invisible' | 'online' | 'ingame'
   type NotifyKind =
-    'arbitration' | 'marketDeal' | 'undercut' | 'trade' | 'reward' | 'chat' | 'cycle' | 'sniper'
+    | 'arbitration'
+    | 'marketDeal'
+    | 'undercut'
+    | 'trade'
+    | 'reward'
+    | 'chat'
+    | 'cycle'
+    | 'sniper'
+    | 'fissure'
   // notification settings as the page sees them: the webhook itself never leaves the main process
   interface NotifyConfigView {
     webhookSet: boolean
@@ -527,13 +535,14 @@ declare global {
       setAppPrefs: (prefs: {
         closeWarning?: boolean
         closeToTray?: boolean
-        moveToSecondary?: boolean
+        startMonitor?: string
         autoTrackTrades?: boolean
         dealAlert?: number
         overlayRecommend?: boolean
         overlayRewards?: boolean
         overlayRiven?: boolean
         overlayKeepTabbed?: boolean
+        overlayInCapture?: boolean
         autoOpenArbi?: boolean
         menuScale?: number
         manualInventory?: boolean
@@ -548,7 +557,7 @@ declare global {
       }) => Promise<void>
       testNotify: () => Promise<{ ok: boolean; error?: string }>
       notify: (n: {
-        kind: 'arbitration' | 'reward' | 'cycle'
+        kind: 'arbitration' | 'reward' | 'cycle' | 'fissure'
         title: string
         body: string
         discord?: string
@@ -557,6 +566,7 @@ declare global {
       maximizeWindow: () => void
       closeWindow: () => void
       isMaximized: () => Promise<boolean>
+      listMonitors: () => Promise<{ name: string; label: string }[]>
       onMaximize: (cb: (maximized: boolean) => void) => () => void
       getItemMeta: () => Promise<ItemMeta>
       getSyndicateShop: () => Promise<
@@ -602,11 +612,24 @@ declare global {
       onNavigate: (cb: (page: string) => void) => () => void
       getOverlayState: () => Promise<OverlayState>
       closeOverlay: () => void
-      getOverlayHotkeys: () => Promise<{ toggle: string; interact: string; riven: string }>
+      getPanelState: (
+        name: string
+      ) => Promise<{ data: unknown; interactive: boolean; visible: boolean }>
+      panelSize: (name: string, w: number, h: number) => void
+      resetOverlayPositions: () => Promise<void>
+      onPanelData: (cb: (p: { name: string; data: unknown }) => void) => () => void
+      onPanelInteractive: (cb: (p: { on: boolean }) => void) => () => void
+      getOverlayHotkeys: () => Promise<{
+        toggle: string
+        interact: string
+        riven: string
+        rewards: string
+      }>
       setOverlayHotkey: (
-        which: 'toggle' | 'interact' | 'riven',
+        which: 'toggle' | 'interact' | 'riven' | 'rewards',
         accel: string
-      ) => Promise<{ ok: true } | { ok: false; error: string }>
+      ) => Promise<{ ok: boolean; error?: string }>
+      pauseHotkeys: (on: boolean) => Promise<void>
       previewOverlay: (kind: 'recommend' | 'rewards' | null) => void
       simulateGameEvent: (ev: { type: string; item?: string; file?: string }) => void
       getArbiState: () => Promise<ArbiState>

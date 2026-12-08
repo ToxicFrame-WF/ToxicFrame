@@ -33,7 +33,10 @@ export function useCycleAlerts(): void {
           window.api.notify({
             kind: 'cycle',
             title: `${c.label} ${state} in ${Math.max(1, Math.round(left / 60_000))} min`,
-            body: c.where
+            body: c.where,
+            // Discord shows <t:…:R> as a live countdown in the reader's own time
+            discord: `**${c.label} ${state}** <t:${Math.round(Date.parse(cur.expiry) / 1000)}:R>
+${c.where}`
           })
         }
       }

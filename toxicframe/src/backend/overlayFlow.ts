@@ -1,25 +1,25 @@
 import { platform, type Shot } from './platform/platform'
 import { loadRelics } from './gameData'
 import { getPrefs } from './appPrefs'
-import { getOverlayState, hideOverlay, placeOverlay, setOverlayData, showOverlay } from './overlay'
+import { getOverlayState, hideOverlay, setGameArea, setOverlayData, showOverlay } from './overlay'
 import type { GameEvent } from './gameEvents'
 import {
   captureArea,
   gameArea,
-  readCycleCost,
   readEra,
   readRewards,
   readRivenTexts,
-  readScreen,
   type GameArea
 } from './rewardReader'
 import { rewardBoxes } from './rewardGeometry'
+import { detect, sampleRects, type Screen } from './screenDetect'
+import { shotColors } from './ocr'
 import { isWarframeActive, isWarframeForeground, isWarframeRunning } from './foreground'
 import { getRivenCatalog } from './marketContracts'
 import { parseRivenText } from './rivenParse'
 import { analyseRiven } from './rivenOverlay'
 
-// the watcher retries every 0.5-1 s, so the same error is logged only when it changes
+// the watcher retries every 0.5 s, so the same error is logged only when it changes
 let lastWarn = ''
 function warnOnce(what: string, e: unknown): void {
   const msg = `${what} ${e instanceof Error ? e.message : String(e)}`
@@ -27,34 +27,55 @@ function warnOnce(what: string, e: unknown): void {
   lastWarn = msg
 }
 
-// What the overlays show and when: game-log events, the screen watcher, and the reward reading.
+// What the overlays show and when. While Warframe is in front, pixels decide which screen is
+// open (EE.log can arrive seconds late); log lines are only hints. One capture and one pixel
+// sample per tick; OCR runs once per screen change (the era tab and riven cards re-read slowly).
 
-// every 0.5 s while a relic screen is open (so the overlay closes quickly), else every 1 s
 export function startScreenWatch(): void {
-  let odd = false
-  setInterval(() => {
-    odd = !odd
-    if (screenNow || odd) void watchScreen()
-  }, 500)
+  setInterval(() => void watchScreen(), 500)
 }
 
-// shortcut: the log's own-reward line ('ownReward') is not used yet; it could confirm one card
+// a log hint expires: a stale one must not tip a screen that is gone
+let logHint: { screen: 'picker' | 'rewards'; at: number } | null = null
+const hint = (): 'picker' | 'rewards' | null =>
+  logHint && Date.now() - logHint.at < 20_000 ? logHint.screen : null
+
 export function onGameEvent(ev: GameEvent): void {
-  if (ev.type === 'relicPicker') {
-    if (getPrefs().overlayRecommend) showRecommend()
-  } else if (ev.type === 'rewards') {
+  if (ev.type === 'relicPicker') logHint = { screen: 'picker', at: Date.now() }
+  else if (ev.type === 'rewards') {
+    logHint = { screen: 'rewards', at: Date.now() }
     if (getPrefs().overlayRewards && getOverlayState().panel !== 'rewards') void showRewards()
-  } else if (ev.type === 'rewardsClosed') hideOverlay('rewards')
-  else if (ev.type === 'loading') hideOverlay()
+  } else if (ev.type === 'rewardsClosed') {
+    logHint = null
+    hideOverlay('rewards')
+  } else if (ev.type === 'loading') {
+    logHint = null
+    screenNow = 'none'
+    hideOverlay()
+  }
 }
 
-// Screen watcher: Warframe writes its log in batches up to 10 s late, so while Warframe is the
-// active window the relic screens are recognised by their title (one half-size screenshot a
-// second). It opens and closes the overlays and reads the relic picker's era tab.
-let screenNow: 'picker' | 'rewards' | 'riven' | null = null
+const isRiven = (s: Screen): boolean => s === 'rivenChat' || s === 'rivenCycle'
+const panelOf = (s: Screen): 'recommend' | 'rewards' | 'riven' | null =>
+  s === 'picker' ? 'recommend' : s === 'rewards' ? 'rewards' : isRiven(s) ? 'riven' : null
+
+let screenNow: Screen = 'none'
 let misses = 0
 let era: string | null = null
+let lastEraAt = 0
+let lastRivenAt = 0
 let watching = false
+
+async function sampleScreen(shot: Shot, menuScale: number): Promise<Screen> {
+  const rects = sampleRects(shot.width, shot.height, menuScale)
+  const keys = Object.keys(rects)
+  const cols = await shotColors(
+    shot,
+    keys.map((k) => rects[k])
+  )
+  return detect(Object.fromEntries(keys.map((k, i) => [k, cols[i]])), { logScreen: hint() })
+}
+
 export async function watchScreen(): Promise<void> {
   const prefs = getPrefs()
   const rivenUp = getOverlayState().panel === 'riven' // a hotkey-opened panel must hide on alt-tab
@@ -64,56 +85,79 @@ export async function watchScreen(): Promise<void> {
     (!prefs.overlayRecommend && !prefs.overlayRewards && !prefs.overlayRiven && !rivenUp)
   )
     return
+  // while a panel has the mouse, it (not Warframe) is the front window
+  if (getOverlayState().interactive) return
   watching = true
+  let shot: Shot | undefined
   try {
     if (!(await isWarframeForeground())) {
-      if (prefs.overlayKeepTabbed) {
-        // keep what is shown while tabbed out (the screen is not Warframe's to read), until the game closes
-        if (await isWarframeRunning()) return
-        hideOverlay()
-        screenNow = null
-        return
-      }
-      // alt-tabbed out: the picker panel must not stay on top of other apps
-      if (screenNow === 'picker') hideOverlay('recommend')
-      hideOverlay('riven')
-      screenNow = null
+      // keep what is shown while tabbed out (the screen is not Warframe's to read), until the game closes
+      if (prefs.overlayKeepTabbed && (await isWarframeRunning())) return
+      // alt-tabbed out: the panel this watcher opened (and a hotkey-opened riven panel) must not
+      // stay on top of other apps; the Settings preview and a log-opened reward panel stay
+      const p = getOverlayState().panel
+      if (p && (p === 'riven' || p === panelOf(screenNow))) hideOverlay(p)
+      screenNow = 'none'
       return
     }
     const area = await gameArea(true)
-    const img = await captureArea(area, 0.5)
-    const now = await readScreen(prefs.menuScale, img, prefs.overlayRiven, screenNow === 'riven')
-    // one unreadable frame is not a closed screen (the riven screen is kept by its "FITS IN" label
-    // while the cycle button animates away)
-    // the foreground answer is cached ~1 s: right after an alt-tab this frame shows another app,
-    // which is not a closed screen either (the tabbed-out branch decides on the next tick)
-    if (!now && screenNow && !(await isWarframeActive())) return
-    if (!now && screenNow && ++misses < 2) return
+    shot = await captureArea(area)
+    let now = await sampleScreen(shot, prefs.menuScale)
+    // the reward track's colours also turn up mid-mission and in the riven roll animation: the
+    // reward screen only counts while EE.log says it is up ("Got rewards", logged as the cards
+    // appear; that event opens the panel by itself)
+    if (now === 'rewards' && screenNow !== 'rewards' && hint() !== 'rewards') now = 'none'
+    // one unreadable frame is not a closed screen; the foreground answer is cached ~1 s, so right
+    // after an alt-tab this frame may show another app (the tabbed-out branch decides next tick)
+    if (now === 'none' && screenNow !== 'none') {
+      if (!(await isWarframeActive())) return
+      // misses at 500 ms each; a riven roll's animation can hide the button for 2 s and more, so
+      // riven panels outlast it (~3 s) instead of closing and reopening every roll
+      if (isRiven(screenNow)) lastRivenAt = 0 // a new card is coming: read on its first frame
+      if (++misses < (screenNow === 'rewards' ? 4 : isRiven(screenNow) ? 6 : 2)) return
+    }
     misses = 0
     if (now !== screenNow) {
       const was = screenNow
       screenNow = now
-      // the rewards title often fails to read, so only the log or a timer closes that panel
-      if (was === 'picker') hideOverlay('recommend')
-      if (was === 'riven') hideOverlay('riven')
-      rivenOff = false
-      if (now) placeOverlay(area.display)
-      if (now === 'picker' && prefs.overlayRecommend) showRecommend()
-      if (now === 'rewards' && prefs.overlayRewards && getOverlayState().panel !== 'rewards')
+      if (!isRiven(was) || !isRiven(now)) {
+        const p = panelOf(was)
+        if (p) hideOverlay(p)
+        rivenOff = false
+      }
+      setGameArea(area)
+      if (now === 'picker' && prefs.overlayRecommend) await openRecommend(shot, prefs.menuScale)
+      else if (now === 'rewards' && prefs.overlayRewards && getOverlayState().panel !== 'rewards')
         void showRewards(undefined, area)
-    }
-    // the card changes with every cycle, so it is read again while the screen is open
-    if (now === 'riven' && prefs.overlayRiven && !rivenOff) void showRiven(area)
-    if (now === 'picker' && getOverlayState().panel === 'recommend') {
-      const e = await readEra(prefs.menuScale, img)
-      // a misread era is no era change: keep the last one that read
-      if (e && e !== era) setOverlayData('recommend', { era: (era = e) })
+      // not awaited: a riven read (OCR, listings) can take seconds and would hold up the screen
+      // checks, so leaving the screen went unnoticed; it takes its own capture
+      else if (isRiven(now) && prefs.overlayRiven) void showRiven(area, undefined, now)
+    } else if (now === 'picker' && getOverlayState().panel === 'recommend') {
+      // the era tab can change while the picker is open; reading is cheap, so every 2 s
+      if (Date.now() - lastEraAt > 2000) {
+        lastEraAt = Date.now()
+        const e = await readEra(prefs.menuScale, shot)
+        // a misread era is no era change: keep the last one that read
+        if (e && e !== era) setOverlayData('recommend', { era: (era = e) })
+      }
+    } else if (isRiven(now) && prefs.overlayRiven && !rivenOff && Date.now() - lastRivenAt > 400) {
+      // the card changes with every cycle, so it is read again on every check (showRiven skips
+      // while a read is running)
+      void showRiven(area, undefined, now)
     }
   } catch (e) {
     warnOnce('screen watch failed:', e)
   } finally {
+    shot?.release?.()
     watching = false
   }
+}
+
+async function openRecommend(shot: Shot, menuScale: number): Promise<void> {
+  lastEraAt = Date.now()
+  const e = await readEra(menuScale, shot).catch(() => null)
+  if (e) era = e
+  showRecommend()
 }
 
 export function showRecommend(): void {
@@ -122,24 +166,38 @@ export function showRecommend(): void {
   showOverlay('recommend', { era: screenNow === 'picker' ? era : null })
 }
 
-// Where the price boxes go, in the overlay window's CSS pixels: one under each card, as wide as
-// the card, below the squad's names; `scale` sizes the text like the game's UI.
+/** CSS px of room around the reward row for the best card's glow (RewardsPanel's px-3). */
+export const GLOW = 12
+
+// Where the price boxes go. The rewards window spans the card row, so each box's `x` is relative
+// to the window's left edge (CSS px); `width` is that span in physical px. `scale` sizes the text
+// like the game's UI.
 export async function rewardLayout(
   count: number,
   area?: GameArea
 ): Promise<{
-  boxes: { x: number; w: number }[]
-  top: number
-  scale: number
+  layout: { boxes: { x: number; w: number }[]; top: number; scale: number }
+  /** Where the window goes: physical px relative to the game area, just under the names. */
+  at: { x: number; y: number; w: number }
 }> {
   const a = area ?? (await platform().locate(null))
   const sf = a.display.scaleFactor
   const scale = (a.w / 2560) * (getPrefs().menuScale / 85)
   const boxes = rewardBoxes(a.w, a.h, getPrefs().menuScale, count)
+  const left = boxes[0].x
+  const last = boxes[boxes.length - 1]
   return {
-    boxes: boxes.map((b) => ({ x: (a.x + b.x) / sf, w: b.w / sf })),
-    top: (a.y + boxes[0].y + boxes[0].h + 110 * scale) / sf, // just under the players' names
-    scale: scale / sf
+    layout: {
+      boxes: boxes.map((b) => ({ x: (b.x - left) / sf, w: b.w / sf })),
+      top: 0,
+      scale: scale / sf
+    },
+    // the window reaches GLOW past the row on each side: RewardsPanel's padding for the glow
+    at: {
+      x: left - GLOW * sf,
+      y: boxes[0].y + boxes[0].h + Math.round(110 * scale),
+      w: last.x + last.w - left + 2 * GLOW * sf
+    }
   }
 }
 
@@ -148,7 +206,10 @@ export async function rewardLayout(
 let rewardsTimer: ReturnType<typeof setTimeout> | undefined
 export async function showRewards(image?: Shot, known?: GameArea): Promise<void> {
   if (!getPrefs().setupDone) return
-  showOverlay('rewards', { reading: true })
+  const area = known ?? (image ? undefined : await gameArea())
+  if (area) setGameArea(area) // log-triggered: the game may be on another monitor
+  const at = area ? (await rewardLayout(4, area)).at : undefined
+  showOverlay('rewards', { reading: true }, at)
   // the 15 s pick countdown is over by then, whether or not the log has said so yet
   clearTimeout(rewardsTimer)
   rewardsTimer = setTimeout(() => hideOverlay('rewards'), 17_000)
@@ -159,11 +220,9 @@ export async function showRewards(image?: Shot, known?: GameArea): Promise<void>
       slugs.set(rw.item, rw.slug)
       if (!r.vaulted) unvaulted.add(rw.item)
     }
-  await new Promise((r) => setTimeout(r, 500)) // let the cards finish animating in
+  await new Promise((r) => setTimeout(r, 400)) // let the cards finish animating in
   try {
     // a test screenshot stands for the whole main screen
-    const area = known ?? (image ? undefined : await gameArea())
-    if (area) placeOverlay(area.display) // log-triggered: the game may be on another monitor
     const read = await readRewards({
       area,
       menuScale: getPrefs().menuScale,
@@ -172,15 +231,23 @@ export async function showRewards(image?: Shot, known?: GameArea): Promise<void>
     })
     if (getOverlayState().panel !== 'rewards') return // the screen already closed
     // no reward names: another "…/REWARDS" screen, not the fissure rewards
-    if (!read.items.some((i) => i.name)) return hideOverlay('rewards')
-    setOverlayData('rewards', {
-      items: read.items.map((i) => ({
-        ...i,
-        slug: i.name ? slugs.get(i.name) : undefined,
-        vaulted: !!i.name && !unvaulted.has(i.name)
-      })),
-      layout: await rewardLayout(read.count, area)
-    })
+    if (!read.items.some((i) => i.name)) {
+      clearTimeout(rewardsTimer)
+      return hideOverlay('rewards')
+    }
+    const lay = await rewardLayout(read.count, area)
+    setOverlayData(
+      'rewards',
+      {
+        items: read.items.map((i) => ({
+          ...i,
+          slug: i.name ? slugs.get(i.name) : undefined,
+          vaulted: !!i.name && !unvaulted.has(i.name)
+        })),
+        layout: lay.layout
+      },
+      lay.at
+    )
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.warn('reward read failed:', e)
@@ -202,7 +269,6 @@ async function logOverlayError(text: string): Promise<void> {
 
 // Riven overlay: reads the card(s) on screen and shows grades, similar listings and suggested
 // rolls beside them (one panel for the current roll, plus the old roll on the confirm screen).
-// Panels are drawn at a 380 px reference width and zoomed with the window, left or right edge.
 let rivenKey = ''
 // the shown read: the game draws its cursor into the frame, so a later read of the same cards with
 // the cursor over a line knows fewer stats and must not replace it
@@ -219,21 +285,28 @@ export function toggleRivenPanel(): void {
   void showRiven()
 }
 
-async function showRiven(known?: GameArea): Promise<void> {
+// known + shot: the watcher's own capture (the caller releases it); without them (hotkey) it
+// captures and works out which riven screen is up
+async function showRiven(known?: GameArea, given?: Shot, screen?: Screen): Promise<void> {
   if (rivenBusy) return
   rivenBusy = true
+  lastRivenAt = Date.now()
+  let own: Shot | undefined
   try {
     const area = known ?? (await gameArea())
-    const shot = await captureArea(area)
-    const read = await readRivenTexts(shot, getPrefs().menuScale)
-    const cost = await readCycleCost(shot, getPrefs().menuScale).catch(() => undefined)
+    const shot = given ?? (own = await captureArea(area))
+    const menuScale = getPrefs().menuScale
+    const kind = screen ?? (await sampleScreen(shot, menuScale))
+    const read = await readRivenTexts(shot, menuScale, kind === 'rivenChat')
     const key = [...read.now, '#', ...read.old].join('|')
     if (key === rivenKey && getOverlayState().panel === 'riven') return
     rivenKey = key
     const weapons = Object.values((await getRivenCatalog()).weapons).map((w) => w.name)
     const [pNow, pOld] = [parseRivenText(read.now, weapons), parseRivenText(read.old, weapons)]
-    const [now, old] = await Promise.all([analyseRiven(pNow, cost), analyseRiven(pOld)])
+    const [now, old] = await Promise.all([analyseRiven(pNow, read.cost), analyseRiven(pOld)])
     if (!now) return
+    // the watcher's read finished after the riven screen was left: show nothing
+    if (screen && !isRiven(screenNow)) return
     const names = `${pNow.name}|${old ? pOld.name : ''}`
     const tagged = [now, old].reduce((n, c) => n + (c?.stats.filter((x) => x.tag).length ?? 0), 0)
     if (
@@ -243,25 +316,19 @@ async function showRiven(known?: GameArea): Promise<void> {
     )
       return
     rivenShown = { names, tagged }
-    const sf = area.display.scaleFactor
-    const k = area.w / 2560
     const data = {
       cards: old ? [old, now] : [now],
-      layout: {
-        left: (area.x + 24 * k) / sf,
-        right: (area.x + 2154 * k) / sf,
-        top: (area.y + 458 * k) / sf,
-        scale: k / sf
-      }
+      layout: { scale: area.w / 2560 / area.display.scaleFactor }
     }
     if (getOverlayState().panel === 'riven') setOverlayData('riven', data)
     else {
-      placeOverlay(area.display)
+      setGameArea(area)
       showOverlay('riven', data)
     }
   } catch (e) {
     warnOnce('riven read failed:', e)
   } finally {
+    own?.release?.()
     rivenBusy = false
   }
 }

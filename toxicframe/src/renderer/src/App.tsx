@@ -25,6 +25,7 @@ import { MarketActivity } from './components/MarketActivity'
 import { PeriodSelect, YourTrading, type Period } from './components/TradingAnalytics'
 import { useArbitrationAlerts } from './hooks/useArbitrationAlerts'
 import { useCycleAlerts } from './hooks/useCycleAlerts'
+import { useFissureAlerts } from './hooks/useFissureAlerts'
 import { useWeeklyBaseline } from './hooks/useWeeklyBaseline'
 import { SyndicatesPage } from './components/StreetCred'
 import NewItems from './components/NewItems'
@@ -46,6 +47,7 @@ function App(): React.JSX.Element {
   const settings = useSettings()
   useArbitrationAlerts()
   useCycleAlerts()
+  useFissureAlerts()
   useWeeklyBaseline()
   // a clicked notification (live market deal) opens its page
   useEffect(() => window.api.onNavigate(setPage), []) // eslint-disable-line react-hooks/exhaustive-deps

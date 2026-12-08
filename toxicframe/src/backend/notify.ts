@@ -2,7 +2,15 @@ import { platform } from './platform/platform.ts'
 import { getPrefs, setPrefs } from './appPrefs.ts'
 
 export type NotifyKind =
-  'arbitration' | 'marketDeal' | 'undercut' | 'trade' | 'reward' | 'chat' | 'cycle' | 'sniper'
+  | 'arbitration'
+  | 'marketDeal'
+  | 'undercut'
+  | 'trade'
+  | 'reward'
+  | 'chat'
+  | 'cycle'
+  | 'sniper'
+  | 'fissure'
 
 export interface NotifyRoute {
   windows: boolean
@@ -15,6 +23,9 @@ export interface NotifyConfig {
   chatOnlyBackground: boolean
 }
 
+// the kinds the page may raise through notify:send (the rest come from the backend itself)
+export const RENDERER_KINDS: string[] = ['arbitration', 'reward', 'cycle', 'fissure']
+
 const KINDS: NotifyKind[] = [
   'arbitration',
   'marketDeal',
@@ -23,7 +34,8 @@ const KINDS: NotifyKind[] = [
   'reward',
   'chat',
   'cycle',
-  'sniper'
+  'sniper',
+  'fissure'
 ]
 
 export function defaultNotifyConfig(): NotifyConfig {

@@ -6,7 +6,7 @@ import PlatIcon from './PlatIcon'
 import { Empty, Plat, SearchBox } from './TradingAnalytics'
 import { useItemMeta } from '../hooks/useItemMeta'
 import { usePersisted } from '../hooks/usePersisted'
-import { flips, isFresh, liquidity, movers, partPrice, setDeals } from '../marketTools'
+import { buildable, flips, isFresh, liquidity, movers, partPrice, setDeals } from '../marketTools'
 import { useNow } from '../hooks/useWorldState'
 import { useInventoryItems } from '../hooks/useInventoryItems'
 import { updateSettings, useSettings } from '../settings'
@@ -101,6 +101,17 @@ function ItemButton({
 }
 
 // where a row's numbers come from: online orders (and how old), "gone", or a week-median estimate
+// complete sets buildable from owned parts, styled like the "×N owned" on part rows
+function SetsChip({ n }: { n: number }): React.JSX.Element {
+  return (
+    <span
+      className={`shrink-0 text-xs !normal-case !tracking-normal ${n ? 'text-[#6fd0d6]' : 'text-white/40'}`}
+    >
+      {n} {n === 1 ? 'set' : 'sets'}
+    </span>
+  )
+}
+
 function LiveTag({ deal, now }: { deal?: LiveDeal; now: number }): React.JSX.Element {
   const tag = 'shrink-0 border px-1 text-xs !normal-case !tracking-normal'
   if (!deal)
@@ -491,6 +502,7 @@ export function MarketActivity(): React.JSX.Element {
                     </button>
                   )}
                   <ItemButton slug={r.slug} name={name(r.slug)} icon={meta[r.slug]?.icon} />
+                  {showOwned && r.parts && <SetsChip n={buildable(r.parts, owned)} />}
                   {(tab === 'sets' || tab === 'flips') && (
                     <LiveTag deal={liveOf(r.slug)} now={now} />
                   )}

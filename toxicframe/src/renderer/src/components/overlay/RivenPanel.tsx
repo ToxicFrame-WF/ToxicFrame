@@ -2,10 +2,11 @@ import PlatIcon from '../PlatIcon'
 import NcCard from '../NcCard'
 import type { RivenCard } from '../../rivens'
 import { oddsText, planFit } from '../../rivenPlan'
+import { useSettings } from '../../settings'
 
 export interface RivenData {
   cards?: RivenCard[]
-  layout?: { left: number; right: number; top: number; scale: number }
+  layout?: { scale: number }
 }
 
 const VERDICT = {
@@ -248,13 +249,16 @@ function Card({
 // One panel per card at the screen's left (old roll, or the only card) and right edge (new roll).
 export default function RivenPanel({
   data,
-  interactive
+  interactive,
+  only = 0
 }: {
   data: RivenData
   interactive?: boolean
+  only?: number // which card this window shows
 }): React.JSX.Element | null {
+  const { rivenSize } = useSettings()
   const { cards, layout } = data
-  if (!cards || !layout) return null
+  if (!cards?.[only] || !layout) return null
   // confirm screen: say which roll to keep (wanted stats first, then roll strength)
   // without a plan: verdict, then how many stats are wanted, then how well the wanted ones rolled
   // (an unwanted stat's strong roll must not beat a wanted stat)
@@ -273,31 +277,9 @@ export default function RivenPanel({
         : ['keep', 'skip']
       : undefined
   return (
-    <>
-      {cards.map((c, i) => {
-        const right = cards.length === 2 && i === 1
-        // zoom only the inner box: zoom on the fixed box would also scale its left/top.
-        // The new roll hangs from the game's right edge (mirroring the left margin) so a
-        // larger panel grows inwards instead of off screen.
-        const edge = layout.right + 406 * layout.scale // game area's right edge, CSS px
-        return (
-          <div
-            key={i}
-            className="fixed"
-            style={{
-              top: layout.top,
-              ...(right
-                ? { right: window.innerWidth - edge + 24 * layout.scale }
-                : { left: layout.left })
-            }}
-          >
-            <div style={{ zoom: layout.scale * 1.15 }}>
-              {/* confirm screen: the chips are the same for both cards, so only the left shows them */}
-              <Card c={c} pick={pick?.[i]} chips={i === 0} interactive={interactive} />
-            </div>
-          </div>
-        )
-      })}
-    </>
+    <div style={{ zoom: layout.scale * 1.15 * (rivenSize / 100) }}>
+      {/* confirm screen: the chips are the same for both cards, so only the first shows them */}
+      <Card c={cards[only]} pick={pick?.[only]} chips={only === 0} interactive={interactive} />
+    </div>
   )
 }

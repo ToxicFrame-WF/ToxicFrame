@@ -89,7 +89,10 @@ export function parseRivenText(lines: string[], weapons: string[]): ParsedRiven 
       })
     } else if (!stats.length)
       name += name.endsWith('-') ? line : ` ${line}`.trimEnd() // wrapped name
-    else if (/^[a-z]/i.test(line) && !/^mr(?![a-z])/i.test(line)) {
+    else if (/^damage to /i.test(line)) {
+      // a faction stat whose "x0.57" was covered (the Confirm animation's shards): its own stat,
+      // never the end of the line above; without a number it is left out (a later read has it)
+    } else if (/^[a-z]/i.test(line) && !/^mr(?![a-z])/i.test(line)) {
       // a long label wraps: "-100.2% Chance to Gain" / "Combo Count"
       const last = stats[stats.length - 1]
       lastRaw = `${lastRaw} ${line}`
