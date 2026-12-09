@@ -9,7 +9,11 @@ pub async fn inventory_fetch() -> Result<String, i32> {
             .await
             .map_err(|_| 7)?
             .map(|v| v.to_string())
-            .map_err(|(code, _)| code)
+            .map_err(|(code, msg)| {
+                // the helper keeps msg free of the session string
+                eprintln!("Inventory refresh failed ({code}): {msg}");
+                code
+            })
     }
     #[cfg(not(windows))]
     {

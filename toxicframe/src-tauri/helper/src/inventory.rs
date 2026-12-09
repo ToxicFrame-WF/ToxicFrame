@@ -110,9 +110,10 @@ enum Fetch {
     Failed(String),
 }
 
-/// Only 401/403 mean the session was refused; 5xx/429 etc. are server trouble, not worth other candidates.
+/// 401/403/409 mean this session string was refused (409: a stale one, seen after the Tau update),
+/// so the next candidate is tried; 5xx/429 etc. are server trouble, not worth other candidates.
 fn status_error(code: u16) -> Fetch {
-    if matches!(code, 401 | 403) {
+    if matches!(code, 401 | 403 | 409) {
         Fetch::Rejected(format!("HTTP {code}"))
     } else {
         Fetch::Failed(format!("server answered HTTP {code}"))
@@ -224,8 +225,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_401_403_are_rejected() {
-        for c in [401, 403] {
+    fn only_401_403_409_are_rejected() {
+        for c in [401, 403, 409] {
             assert!(matches!(status_error(c), Fetch::Rejected(_)));
         }
         for c in [404, 429, 500, 503] {

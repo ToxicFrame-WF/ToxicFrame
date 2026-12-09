@@ -55,6 +55,19 @@ test('an old file is checked with its ETag and kept when unchanged', async () =>
   assert.deepEqual(await store.read('X'), { k: 1 })
 })
 
+test('a new game patch is picked up within the hour, not the week', async () => {
+  const { store, calls, clock } = setup((etag) =>
+    etag ? { text: '{"k":2}', etag: '"b"' } : { text: '{"k":1}', etag: '"a"' }
+  )
+  await store.ensure('X')
+  clock.t += 30 * 60 * 1000
+  await store.ensure('X')
+  assert.equal(calls.length, 1) // fresh for half an hour
+  clock.t += 31 * 60 * 1000
+  assert.equal(await store.ensure('X'), '"b"')
+  assert.deepEqual(await store.read('X'), { k: 2 })
+})
+
 test('a failed refresh keeps the old copy and backs off; no copy means an error', async () => {
   let fail = false
   const { store, calls, clock } = setup(() => {

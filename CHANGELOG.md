@@ -2,6 +2,18 @@
 
 What changed in each ToxicFrame release, newest first. Full notes and downloads: [Releases](https://github.com/ToxicFrame-WF/ToxicFrame/releases).
 
+## [1.0.6] - 2026-12-09
+
+Hotfix for the Tau update: inventory refresh works again.
+
+### Fixed
+
+- **Inventory:** refreshing failed with "Warframe's server or the network isn't answering" since the Tau update. The game now keeps an older session in memory that Warframe's server turns down; ToxicFrame now skips it and uses the current one.
+
+### Changed
+
+- **Game data:** item names, pictures and other data from browse.wf are checked for updates every hour instead of once a week, so new content shows up sooner after a game update.
+
 ## [1.0.5] - 2026-12-09
 
 Fixes for undercut checks, reward alerts and missing pictures, plus an overlay debug trace: if an overlay panel doesn't work right for you, turn it on and send us the log.

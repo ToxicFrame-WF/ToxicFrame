@@ -1,7 +1,7 @@
 import { cachedLoad, type Cache } from './cachedLoad.ts'
 
-// One copy of each browse.wf export file: downloaded at most once per MAX_AGE, kept raw on disk, one
-// shared download per file. After MAX_AGE a conditional request (ETag) checks if it really changed.
+// One copy of each browse.wf export file, kept raw on disk, one shared download per file. After
+// MAX_AGE a conditional request (ETag) checks if it really changed.
 // `version` names the content (the ETag), so data derived from a file can tell when to rebuild.
 // Electron-free: the outside world comes in through Deps (see browseExports.ts).
 export interface ExportMeta {
@@ -22,7 +22,8 @@ export interface ExportDeps {
 // Akimbo Slip Shot): every one shares it, so it is no picture of the item. Other sources do better.
 export const isPlaceholderIcon = (icon: string): boolean => /\/ArcaneProjectionCT\.png$/.test(icon)
 
-export const EXPORT_MAX_AGE = 7 * 24 * 60 * 60 * 1000
+// hourly so a game patch shows up soon after browse.wf has it; an unchanged file costs only a 304
+export const EXPORT_MAX_AGE = 60 * 60 * 1000
 
 export function createExportStore(d: ExportDeps): {
   ensure: (name: string) => Promise<string>
