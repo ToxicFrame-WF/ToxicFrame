@@ -18,6 +18,7 @@ import DucatIcon from './DucatIcon'
 import wfmLogo from '../assets/wfm-logo.png'
 import BuySell from './BuySell'
 import CycleAlertPicker from './CycleAlertPicker'
+import { rewardMatches } from '../rewardAlerts'
 import { STATE_COLOR } from '../cycleAlerts'
 import FissureAlertsEditor from './FissureAlertsEditor'
 
@@ -60,6 +61,17 @@ function TabIcon({ id }: { id: Tab }): React.JSX.Element {
 const cap = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s)
 // Duviri's mood cycle, in order
 const DUVIRI = ['sorrow', 'fear', 'joy', 'anger', 'envy']
+function Stale(): React.JSX.Element {
+  return (
+    <span
+      className="ml-2 text-xs font-normal text-amber-400"
+      title="Could not refresh from browse.wf"
+    >
+      may be out of date
+    </span>
+  )
+}
+
 const card = 'rounded-xl border border-slate-700 bg-slate-800 p-3'
 const compact = 'rounded-xl border border-slate-700 bg-slate-800 px-3 py-2'
 
@@ -754,17 +766,6 @@ function TopCards({ ws, now }: { ws: WorldState; now: number }): React.JSX.Eleme
 
 // ---------- Alerts, Invasions & events ----------
 
-const escapeRegex = (t: string): string => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-function patternsFor(cfg: AlertSettings): RegExp[] {
-  const out: RegExp[] = []
-  if (cfg.catalysts) out.push(/orokin catalyst/i)
-  if (cfg.reactors) out.push(/orokin reactor/i)
-  if (cfg.exilus) out.push(/exilus (\w+ )?adapter/i) // Exilus Adapter, Exilus Warframe/Weapon Adapter
-  for (const p of cfg.parts) out.push(new RegExp(escapeRegex(p), 'i'))
-  return out
-}
-
 const KIND_LABEL: Record<string, string> = { alert: 'Alert', invasion: 'Invasion', event: 'Event' }
 
 function AlertsBox({ ws }: { ws: WorldState }): React.JSX.Element {
@@ -774,36 +775,7 @@ function AlertsBox({ ws }: { ws: WorldState }): React.JSX.Element {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<AlertSettings>(cfg)
   const [partQuery, setPartQuery] = useState('')
-  const known = useRef<Set<string> | null>(null)
-
-  const matches = useMemo(() => {
-    const patterns = patternsFor(cfg)
-    if (!patterns.length) return []
-    return (ws.rewardEntries ?? [])
-      .map((e) => ({ entry: e, hits: e.rewards.filter((r) => patterns.some((p) => p.test(r))) }))
-      .filter((m) => m.hits.length > 0)
-  }, [ws, cfg])
-
-  // Desktop notification for rewards that show up after the app has loaded.
-  useEffect(() => {
-    const ids = new Set(matches.map((m) => m.entry.id))
-    if (known.current === null) {
-      known.current = ids
-      return
-    }
-    if (cfg.notify) {
-      for (const m of matches) {
-        if (!known.current.has(m.entry.id)) {
-          window.api.notify({
-            kind: 'reward',
-            title: 'Warframe reward',
-            body: `${m.hits.join(', ')} · ${m.entry.title}`
-          })
-        }
-      }
-    }
-    known.current = ids
-  }, [matches, cfg.notify])
+  const matches = useMemo(() => rewardMatches(ws.rewardEntries ?? [], cfg), [ws, cfg])
 
   const partOptions = useMemo(() => {
     const q = partQuery.trim().toLowerCase()
@@ -1066,7 +1038,9 @@ function TimersTab({
       {ws.incursions && !hidden.includes('incursions') && (
         <div className={card}>
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-semibold">Steel Path incursions</span>
+            <span className="font-semibold">
+              Steel Path incursions{ws.oracleStale && <Stale />}
+            </span>
             <span className="text-sm font-bold">{timeLeft(ws.incursions.expiry, now)}</span>
           </div>
           <ul className="space-y-0.5 text-sm text-slate-300">
@@ -1118,7 +1092,7 @@ function TimersTab({
       {ws.bounties && ws.bounties.length > 0 && (
         <div className={card}>
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-semibold">Bounties</span>
+            <span className="font-semibold">Bounties{ws.oracleStale && <Stale />}</span>
             <span className="text-sm font-bold">{timeLeft(ws.bounties[0].expiry, now)}</span>
           </div>
           {ws.bounties.map((b) => {

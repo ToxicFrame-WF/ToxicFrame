@@ -1,7 +1,7 @@
 import { platform, readJson } from './platform/platform.ts'
 import { mergeDays, mergeTrades, parseAlecaFrame, removeImported } from './afImport.ts'
 import { getStatsHistory, loadStatsHistory, updateStatsHistory } from './statsHistory.ts'
-import { localDay } from './statsMath.ts'
+import { localDay } from './localDay.ts'
 import { findTrackedLine, plainTradeName } from './tradeParse.ts'
 
 // Trades made through the app (the Sold button on My Orders), kept on disk for "Your trading".

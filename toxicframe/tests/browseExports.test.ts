@@ -68,6 +68,26 @@ test('a failed refresh keeps the old copy and backs off; no copy means an error'
   await store.ensure('X')
   assert.equal(calls.length, 2) // second call within the backoff did not fetch
   await assert.rejects(store.ensure('Y'))
+  clock.t += 61 * 60 * 1000 // the retry comes after an hour
+  await store.ensure('X')
+  assert.equal(calls.length, 4)
+})
+
+test('a changed download replaces the saved version, a failed one keeps it', async () => {
+  let etag = '"a"'
+  let fail = false
+  const { store, metas, clock } = setup(() => {
+    if (fail) throw new Error('offline')
+    return { text: '{}', etag }
+  })
+  await store.ensure('X')
+  clock.t += 8 * DAY
+  etag = '"b"'
+  assert.equal(await store.ensure('X'), '"b"')
+  fail = true
+  clock.t += 8 * DAY
+  assert.equal(await store.ensure('X'), '"b"')
+  assert.equal(metas.get('X')!.version, '"b"')
 })
 
 test('the shared arcane stand-in picture is no icon, real ones are', () => {

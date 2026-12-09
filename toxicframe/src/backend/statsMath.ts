@@ -2,7 +2,6 @@
 // opened is the sum of every drop in your total relic count between refreshes, minus relics you
 // sold or traded away in the trade log since the previous snapshot.
 // shortcut: a relic sold through the Sold button is only recognised when the trade carries its name.
-export { localDay } from '../renderer/src/localDay.ts'
 
 export interface DayStat {
   platinum: number

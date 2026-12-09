@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildLookup } from '../src/renderer/src/itemLookup.ts'
+import { buildLookup } from '../src/backend/itemLookupCore.ts'
 import {
   buildInventoryMeta,
   buildItemDetail,

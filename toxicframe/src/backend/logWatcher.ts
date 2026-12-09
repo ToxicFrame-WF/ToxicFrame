@@ -1,5 +1,5 @@
-// Watches Warframe's EE.log and refreshes the inventory when a loading screen finishes, the same
-// moment AlecaFrame updates. The game writes "ExitState: Loading" when a load completes; we read
+// Watches Warframe's EE.log and refreshes the inventory when a loading screen finishes.
+// The game writes "ExitState: Loading" when a load completes; we read
 // only newly-appended bytes, never the whole file, and debounce so one load triggers one refresh.
 
 import { platform } from './platform/platform'

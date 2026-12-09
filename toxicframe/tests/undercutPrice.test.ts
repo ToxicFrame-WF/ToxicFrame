@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { raiseTarget, undercutTarget } from '../src/renderer/src/undercutPrice.ts'
+import { raiseTarget, undercutTarget } from '../src/backend/undercutPrice.ts'
 
 test('undercutTarget', () => {
   assert.equal(undercutTarget(40, 0), 40)

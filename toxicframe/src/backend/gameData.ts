@@ -1,13 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { plainLotusPath } from './lotusPath.ts'
+import { cachedLoad } from './cachedLoad'
 import { platform, readJson } from './platform/platform'
-import { imageFor } from './browseIcons'
+import { imageFor, onIconsUpdated } from './browseIcons'
 import { derived, readExport } from './browseExports'
 import { onCatalogUpdated, peekCatalog, type CatalogItem } from './browseCatalog'
 import { onDropTablesUpdated, dropsFor, peekDropTables } from './dropTables'
 import { onWikiDataUpdated, peekWikiData } from './wikiData'
 import { slugFromName } from './marketSlug'
 import { peekItemLookup } from './itemLookup'
-import { slugFor } from '../renderer/src/itemLookup'
+import { onItemMetaUpdated } from './itemMeta'
+import { slugFor } from './itemLookupCore.ts'
 import { onWikiWaresUpdated, peekWikiWares } from './wikiWares'
 import { loadDeExport } from './deExport'
 import { fillMissing } from './deExportParse'
@@ -45,21 +48,34 @@ interface Sources {
   shop: Record<string, ShopBase[]>
 }
 const SOURCES_FILE = 'browse-gamedata-2.json' // built by derived(): { key, data }
-let sources: Sources | null = null
 
+const HOUR = 60 * 60 * 1000
+const enough = (d: Sources | undefined): boolean => (d?.relics?.length ?? 0) > 500
+
+// The saved copy is derived()'s file ({ key, data }, no age), so it counts as due at once: the
+// download is derived(), which rebuilds only when a shared export file changed.
+const sourcesCache = cachedLoad<Sources>({
+  download: downloadSources,
+  readSaved: async () => {
+    const s = (
+      await readJson<{ data: Sources }>(platform().dataPath(SOURCES_FILE)).catch(() => null)
+    )?.data
+    return s?.relics?.length ? { at: 0, data: s } : null
+  },
+  save: () => {}, // derived() writes the file
+  empty: { relics: [], shop: {} },
+  maxAge: HOUR,
+  isDue: (at, now) => at === 0 || now - at >= HOUR
+})
 // What loadRelicData put in memory (the saved copy first, then the rebuilt one), else null.
-const peekSources = (): Sources | null => sources
+const peekSources = sourcesCache.peek
 
 // Call (and await) before loadRelics / getRelicDrops / getSyndicateShop so they have their data.
 export async function loadRelicData(): Promise<void> {
-  if (!sources) {
-    try {
-      const saved = (await readJson<{ data: Sources }>(platform().dataPath(SOURCES_FILE)))?.data
-      if (saved?.relics?.length) sources = saved
-    } catch {
-      // nothing saved yet
-    }
-  }
+  await sourcesCache.load()
+}
+
+async function downloadSources(): Promise<Sources> {
   const read = async (n: string): Promise<Record<string, any>> => {
     try {
       return (await readExport(n)) as Record<string, any>
@@ -105,13 +121,11 @@ export async function loadRelicData(): Promise<void> {
         shop: buildShopBase(syndicates, allRecipes, nameOf)
       }
     },
-    (d) => d.relics.length > 500,
+    enough,
     String(de.stamp)
   )
-  if (made.relics.length > 500) {
-    sources = made
-    resetGameDataImages()
-  }
+  if (!enough(made)) throw new Error('relic data too small') // keep what is in memory
+  return made
 }
 
 let cache: RelicSummary[] | null = null
@@ -222,7 +236,7 @@ const IMAGE_CATEGORIES = new Set([
 ])
 let imagesByName: Map<string, string> | null = null
 
-const plainPath = (u: string): string => u.replace('/Lotus/StoreItems/', '/Lotus/')
+const plainPath = plainLotusPath
 
 // Worldstate entries carry the game path (with an extra "/StoreItems" part), which matches far
 // more reliably than the display name.
@@ -320,6 +334,9 @@ onCatalogUpdated(resetGameDataImages)
 onDropTablesUpdated(resetGameDataImages)
 onWikiDataUpdated(resetGameDataImages)
 onWikiWaresUpdated(resetGameDataImages)
+onIconsUpdated(resetGameDataImages)
+onItemMetaUpdated(resetGameDataImages)
+sourcesCache.onUpdated(resetGameDataImages)
 
 // the market slug by unique name (else wording rules); a plain name slug before item meta exists
 const shopSlug = (uniqueName: string | undefined, name: string): string => {
@@ -386,7 +403,8 @@ export function getSyndicateShop(): Record<string, ShopItem[]> {
       })
     }
   }
-  return (shop = out)
+  // slugs guessed from names (no item lookup yet) are not kept: the item meta event rebuilds
+  return peekItemLookup() ? (shop = out) : out
 }
 
 // How many of each tradable part a set needs ("Kestrel Prime" -> blade 2, blueprint 1, grip 1),

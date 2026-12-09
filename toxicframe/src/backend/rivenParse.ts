@@ -1,7 +1,7 @@
 // Reads the text of a riven card ("Bubonico Deci-toxifel", "+106% Status Duration",
 // "x0.56 Damage to Grineer"; the MR line is ignored). No Electron here, so tests can load it.
 import { matchPart } from './partMatch.ts'
-import { STATS, formatStat, statName } from '../renderer/src/rivens.ts'
+import { STATS, formatStat, statName } from './rivenStats.ts'
 
 export interface ParsedStat {
   text: string // as the card shows it

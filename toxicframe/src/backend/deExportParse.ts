@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Pure parsing and merging of DE's Public Export. browse.wf's files lag behind the game, so what
 // they lack (newest Prime frames, weapons, parts and relics) is filled in from here.
+import { plainLotusPath } from './lotusPath.ts'
 import { buildModStats, clean, type ModStats } from './modStatsParse.ts'
 import type { WikiData } from './wikiLuaParse.ts'
 
@@ -35,7 +36,7 @@ export const EMPTY_DE: DeExport = {
 export const dePicture = (path: string | undefined): string | undefined =>
   path && `https://content.warframe.com/PublicExport${path}`
 
-const plain = (p: string): string => p.replace(/^\/Lotus\/StoreItems\//, '/Lotus/')
+const plain = plainLotusPath
 const KEYS = {
   frames: [
     'name',

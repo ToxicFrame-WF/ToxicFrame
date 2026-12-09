@@ -49,6 +49,7 @@ export interface Settings {
   overlayRiven: boolean // in-game riven grades and listings
   overlayKeepTabbed: boolean // overlays stay up when alt-tabbed out
   overlayInCapture: boolean // overlays show in screenshots and streams
+  overlayTrace: boolean // the screen watcher writes overlay-trace.log
   autoOpenArbi: boolean // switch to the Arbitrations > Live tab when a run starts
   recommendSize: number // percent, 75-175
   recommendOpacity: number // percent, 40-100
@@ -102,6 +103,7 @@ const DEFAULTS: Settings = {
   overlayRiven: true,
   overlayKeepTabbed: false,
   overlayInCapture: false,
+  overlayTrace: false,
   autoOpenArbi: true,
   menuScale: 100,
   recommendSize: 125,
@@ -203,6 +205,7 @@ function syncMain(prev: Settings | null, s: Settings): void {
     prev.overlayRiven === s.overlayRiven &&
     prev.overlayKeepTabbed === s.overlayKeepTabbed &&
     prev.overlayInCapture === s.overlayInCapture &&
+    prev.overlayTrace === s.overlayTrace &&
     prev.autoOpenArbi === s.autoOpenArbi &&
     prev.menuScale === s.menuScale &&
     prev.manualInventory === s.manualInventory &&
@@ -221,6 +224,7 @@ function syncMain(prev: Settings | null, s: Settings): void {
       overlayRiven: s.overlayRiven,
       overlayKeepTabbed: s.overlayKeepTabbed,
       overlayInCapture: s.overlayInCapture,
+      overlayTrace: s.overlayTrace,
       autoOpenArbi: s.autoOpenArbi,
       menuScale: s.menuScale,
       manualInventory: s.manualInventory,

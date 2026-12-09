@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { bestFromEntry, deriveFromFull, type FullOrder } from '../src/backend/orderBookLogic.ts'
-import { liveSet, type Best } from '../src/renderer/src/marketTools.ts'
+import { liveSet, type Best } from '../src/backend/marketRules.ts'
 
 // Real warframe.market orders for Saryn Prime (recorded 2026-11-29): the 12+ cheapest sell and buy
 // orders per item, online and offline mixed, as getItemOrders returns them.

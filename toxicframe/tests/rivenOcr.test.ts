@@ -19,7 +19,7 @@ registerHooks({
 const { setPlatform } = await import('../src/backend/platform/platform.ts')
 const { readRivenTexts } = await import('../src/backend/rewardReader.ts')
 const { parseRivenText } = await import('../src/backend/rivenParse.ts')
-const { parseCycleCost } = await import('../src/renderer/src/rivenPlan.ts')
+const { parseCycleCost } = await import('../src/backend/rivenPlan.ts')
 
 type Fixture = { boxes: unknown[]; read: Record<string, string[][]> }
 const fx = JSON.parse(

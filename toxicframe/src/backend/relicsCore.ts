@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Relic list from the browse.wf export files (credit: https://browse.wf). Pure: no fs, no net.
+import { plainLotusPath } from './lotusPath.ts'
 export const STATES = ['Intact', 'Exceptional', 'Flawless', 'Radiant'] as const
 // DE's fixed odds per refinement; used when the drop tables are not there
 const ODDS: Record<string, number[]> = {
@@ -25,7 +26,7 @@ export interface RelicBase {
   }[]
 }
 
-const plain = (p: string): string => p.replace(/^\/Lotus\/StoreItems\//, '/Lotus/')
+const plain = plainLotusPath
 const cap = (s?: string): string =>
   s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : 'Unknown'
 

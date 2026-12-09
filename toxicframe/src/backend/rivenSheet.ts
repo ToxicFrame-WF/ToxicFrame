@@ -48,7 +48,7 @@ const stats = (field: string): string[] =>
 // Sheet legend: groups are separated by spaces; a stat on its own is required, "A/B/C" means any
 // of them. "or" starts an alternative set of rules; the first set decides what is required.
 // When nothing stands alone, the first stat of the first group counts as core (the sheet lists
-// the most important one first; AlecaFrame shows it the same way, e.g. CD for Dual Toxocyst).
+// the most important one first, e.g. CD for Dual Toxocyst).
 const coreOf = (field: string): string[] => {
   const groups = (field.split(/\bor\b/i)[0] ?? '').toUpperCase().split(/\s+/).filter(Boolean)
   const alone = groups.filter((g) => !g.includes('/'))

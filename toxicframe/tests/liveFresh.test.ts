@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildable, isFresh, LIVE_FRESH_MS } from '../src/renderer/src/marketTools.ts'
+import { isFresh, LIVE_FRESH_MS } from '../src/backend/marketRules.ts'
+import { buildable } from '../src/renderer/src/marketTools.ts'
 
 test('isFresh: recent, stale and missing timestamps', () => {
   const now = 10_000_000_000

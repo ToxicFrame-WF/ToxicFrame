@@ -56,6 +56,7 @@ test('Tauri backend modules import no Electron or Node built-ins', () => {
     seen.add(file)
     const here = [...chain, name(file)]
     for (const spec of specifiers(file)) {
+      if (spec.endsWith('.json') && existsSync(join(dirname(file), spec))) continue
       if (spec.startsWith('.')) {
         const next = resolveFile(file, spec)
         if (next) walk(next, here)

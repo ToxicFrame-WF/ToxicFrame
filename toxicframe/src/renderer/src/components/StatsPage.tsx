@@ -1,6 +1,6 @@
 import { SearchBox } from './SearchBox'
 import Dropdown from './Dropdown'
-import { buildLookup, slugForName } from '../itemLookup'
+import { buildLookup, slugForName } from '../../../backend/itemLookupCore'
 import NcCard from './NcCard'
 import { countTop, monthTicks, niceDate, niceTop } from '../statsChart'
 import { useEffect, useMemo, useState } from 'react'
@@ -18,7 +18,7 @@ import ScreenRefresh from './ScreenRefresh'
 import { useTradesVersion } from '../hooks/useTradesVersion'
 import { localDay } from '../localDay'
 
-// Overview > Stats. The layout follows Alecaframe's "Your stats". Balances and relics opened come
+// Overview > Stats. Balances and relics opened come
 // from one saved row per day (backend/statsHistory.ts), written on every inventory refresh. Trades
 // are not recorded yet.
 

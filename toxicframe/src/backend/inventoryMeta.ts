@@ -4,7 +4,7 @@
 // loaded. Plat prices come from warframe.market (orderBook) and ducats from itemMeta in the
 // renderer; this only supplies names, images, rarity, max rank and the market slug.
 
-import { imageFor } from './browseIcons'
+import { imageFor, onIconsUpdated } from './browseIcons'
 import { onCatalogUpdated, peekCatalog } from './browseCatalog'
 import { dropsFor, onDropTablesUpdated, peekDropTables } from './dropTables'
 import { onWikiDataUpdated, peekWikiData } from './wikiData'
@@ -97,6 +97,7 @@ for (const on of [
   onWikiWaresUpdated
 ])
   on(resetInventoryMetaImages)
+onIconsUpdated(resetInventoryMetaImages)
 
 // Archon shard colours with their inventory unique names, images and effect tables (regular +
 // Tauforged). Effect values are from the Warframe wiki (Tauforged = 1.5x regular); the wiki notes

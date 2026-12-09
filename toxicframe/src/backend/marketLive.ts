@@ -5,9 +5,10 @@ import { getItemOrders, getMyOrders } from './marketOrders'
 import { getBookEntry, onBookChange, bestOf, peekBook } from './orderBook'
 import { publishDelay } from './orderBookLogic'
 import { undercutsToTell } from './undercutLogic'
+import { judgeOrder } from './undercut'
 import { getItemMeta } from './itemMeta'
 import { getPrefs } from './appPrefs'
-import { liveFlip, liveSet, type Best } from '../renderer/src/marketTools'
+import { liveFlip, liveSet, type Best } from './marketRules.ts'
 
 // Market activity's prices from players online right now: every item of a set that sells at least
 // once a day, and every flip candidate (3+ sales a day), checked over and over, oldest first, each
@@ -195,11 +196,8 @@ export async function undercutRound(): Promise<void> {
       if (!fetched.has(slug)) fetched.set(slug, await getItemOrders(slug))
       if (!fetched.get(slug)) continue // failed fetch: keep its told entry, check again next round
       checked.push(o)
-      const prices = (fetched.get(slug)?.sell ?? [])
-        .filter((x) => x.id !== o.id && x.status === 'ingame')
-        .filter((x) => o.rank == null || x.rank === o.rank) // never compare across ranks
-        .map((x) => x.platinum)
-      lowest.set(o.id, prices.length ? Math.min(...prices) : undefined)
+      const v = judgeOrder(o, fetched.get(slug)?.sell ?? [], getMarketStats().items[slug]?.med7)
+      lowest.set(o.id, v.lowest ?? undefined)
     }
     const fresh = undercutsToTell(checked, lowest, undercutTold, Date.now())
     for (const f of fresh) {

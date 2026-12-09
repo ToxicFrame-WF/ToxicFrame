@@ -13,7 +13,7 @@ import {
   type FullOrder,
   type PriceResult
 } from './orderBookLogic'
-import type { Best } from '../renderer/src/marketTools'
+import type { Best } from './marketRules.ts'
 
 export type { PriceResult }
 

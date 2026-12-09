@@ -200,6 +200,7 @@ declare global {
       variables: { name: string; desc?: string }[]
     }[]
     bounties?: { syndicate: string; expiry: string; list: { node: string; challenge: string }[] }[]
+    oracleStale?: boolean // bounties / incursions come from a saved copy: may be out of date
     fetchedAt: number
   }
   interface WfmStatus {
@@ -561,6 +562,7 @@ declare global {
         overlayRiven?: boolean
         overlayKeepTabbed?: boolean
         overlayInCapture?: boolean
+        overlayTrace?: boolean
         autoOpenArbi?: boolean
         menuScale?: number
         manualInventory?: boolean

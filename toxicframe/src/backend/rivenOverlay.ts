@@ -2,19 +2,12 @@ import { getRivenGrades } from './rivenGrades'
 import { getRivenData } from './rivenData'
 import { getRivenCatalog } from './marketContracts'
 import { searchAuctions } from './rivenSearch'
-import { tagOf } from '../renderer/src/rivenFilter'
-import { lockAdvice, planOdds, slugTag, type PlanWants } from '../renderer/src/rivenPlan'
+import { tagOf, statName } from './rivenStats'
+import { lockAdvice, planOdds, slugTag, type PlanWants } from './rivenPlan.ts'
 import { rollingPlan } from './rivenSniper'
 import { fillLostLabel, type ParsedRiven } from './rivenParse'
-import {
-  abbrName,
-  gradeRiven,
-  type RivenCard,
-  rivenStats,
-  rivenType,
-  rollGrade,
-  statName
-} from '../renderer/src/rivens'
+import { abbrName, gradeRiven, rivenStats, rivenType, rollGrade } from './rivenGrade.ts'
+import type { RivenCard } from '../renderer/src/rivens'
 
 // A card shows 3 or 4 stat lines; the last one is the negative when there are 4 and, with 3, only
 // when its roll cannot be a third positive. The roll (0..1) comes from the values rivenStats gives

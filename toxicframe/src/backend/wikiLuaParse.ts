@@ -1,5 +1,6 @@
 // Parser for the Lua table literals in the wiki's data modules, and the extraction of the few
 // wiki-only fields the app needs. Pure (no Electron) so tests can import it.
+import { plainLotusPath } from './lotusPath.ts'
 import type { AttackMode } from './weaponStats'
 
 export type LuaValue = string | number | boolean | null | LuaValue[] | { [k: string]: LuaValue }
@@ -189,7 +190,7 @@ function* entries(v: LuaValue): Generator<{ [k: string]: LuaValue }> {
   for (const x of Array.isArray(v) ? v : Object.values(v)) yield* entries(x)
 }
 
-const norm = (n: string): string => n.trim().replace('/Lotus/StoreItems/', '/Lotus/')
+const norm = (n: string): string => plainLotusPath(n.trim())
 const str = (v: LuaValue | undefined): string | undefined =>
   typeof v === 'string' && v ? v : undefined
 // Same spelling as @wfcd/items ('madurai'); the renderer maps these names to symbols

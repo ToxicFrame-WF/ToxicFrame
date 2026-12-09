@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Item catalog built from the browse.wf export files (credit: https://browse.wf). Pure: no fs, no net.
 // Category names, polarity/rarity spelling and mod types follow @wfcd/items so consumers can switch over.
+import { plainLotusPath } from './lotusPath.ts'
 export interface CatalogComponent {
   uniqueName: string
   name: string
@@ -134,7 +135,7 @@ function damageOf(v: any): Record<string, number> | undefined {
 }
 const cap = (s?: string): string | undefined =>
   s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : undefined
-const plain = (p: string): string => p.replace(/^\/Lotus\/StoreItems\//, '/Lotus/')
+const plain = plainLotusPath
 const num = (v: any): number | undefined => (typeof v === 'number' ? v : undefined)
 const str = (v: any): string | undefined => (typeof v === 'string' && v ? v : undefined)
 

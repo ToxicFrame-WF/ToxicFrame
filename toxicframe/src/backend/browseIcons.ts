@@ -1,3 +1,5 @@
+import { plainLotusPath } from './lotusPath.ts'
+import { cachedLoad } from './cachedLoad'
 import { platform, readJson } from './platform/platform'
 import { derived, readExport } from './browseExports'
 import { isPlaceholderIcon } from './browseExportsCore'
@@ -29,23 +31,79 @@ const FILES = [
   'ExportAbilities'
 ]
 const MAP_FILE = 'browse-icons-2.json' // built by derived(): { key, data }
+/* eslint-disable @typescript-eslint/no-explicit-any */
 const file = (): string => platform().dataPath(MAP_FILE)
+const HOUR = 60 * 60 * 1000
+const enough = (m: Record<string, string> | undefined): boolean =>
+  Object.keys(m ?? {}).length >= 1000 // a bad download: do not keep it
+
+let savedRead!: () => void
+const savedLoading = new Promise<void>((r) => (savedRead = r))
+// The saved copy is derived()'s file ({ key, data }, no age), so it counts as due at once: the
+// download is derived(), which rebuilds only when a shared export file changed.
+const cache = cachedLoad<Record<string, string>>({
+  download: async () => {
+    const map = await derived(
+      MAP_FILE,
+      [...FILES, 'ExportRecipes'],
+      async () => {
+        const map: Record<string, string> = {}
+        for (const f of FILES) {
+          try {
+            for (const [k, v] of Object.entries<any>(await readExport(f)))
+              if (v && typeof v.icon === 'string') map[k] = v.icon
+          } catch {
+            // one missing file only costs its pictures
+          }
+        }
+        try {
+          // blueprints show what they build
+          for (const [k, v] of Object.entries<any>(await readExport('ExportRecipes')))
+            if (!map[k] && v?.resultType && map[v.resultType]) map[k] = map[v.resultType]
+        } catch {
+          // keep the rest
+        }
+        return map
+      },
+      enough
+    )
+    if (!enough(map)) throw new Error('picture map too small') // keep what is in memory
+    return map
+  },
+  readSaved: async () => {
+    try {
+      const s = (await readJson<{ data: Record<string, string> }>(file()))?.data
+      return s && Object.keys(s).length ? { at: 0, data: s } : null
+    } catch {
+      return null // unreadable: rebuilt by the download
+    } finally {
+      savedRead()
+    }
+  },
+  save: () => {}, // derived() writes the file
+  empty: {},
+  maxAge: HOUR,
+  isDue: (at, now) => at === 0 || now - at >= HOUR
+})
 
 let icons: Record<string, string> | null = null
-let refreshing: Promise<void> | null = null
-const updatedHooks: Array<() => void> = []
+const hooks: Array<() => void> = []
 // callers that cached picture URLs register here to rebuild them once the real map arrives
 export const onIconsUpdated = (fn: () => void): void => {
-  updatedHooks.push(fn)
+  hooks.push(fn)
 }
+cache.onUpdated(() => {
+  icons = cache.peek()
+  hooks.forEach((f) => f())
+})
+const current = (): Record<string, string> | null => (icons ??= cache.peek())
 
-const plain = (path: string): string => path.replace(/^\/Lotus\/StoreItems\//, '/Lotus/')
+const plain = plainLotusPath
 
 // Picture URL for a game path, or undefined when browse.wf has none (or the map is not loaded yet).
 export function browseIcon(uniqueName?: string): string | undefined {
   if (!uniqueName) return undefined
-  if (!icons) loadSaved()
-  const icon = icons?.[plain(uniqueName)]
+  const icon = current()?.[plain(uniqueName)]
   return icon && !isPlaceholderIcon(icon) ? BASE + icon : undefined
 }
 
@@ -67,71 +125,20 @@ export function fallbackImage(uniqueName: string | undefined): string | undefine
 }
 
 export const allBrowseIcons = (): Record<string, string> => {
-  if (!icons) loadSaved()
-  return icons ?? {}
+  return current() ?? {}
 }
 
-let savedLoading: Promise<void> | null = null
 // Resolves once the saved map is in memory (the refresh against the export files runs behind it).
 export function loadBrowseIcons(): Promise<void> {
-  // the map as last built, used as soon as the file is read (getters are empty until then and
-  // the updated hooks fire); the shared export files are checked behind it
-  if (savedLoading) return savedLoading
-  let fileRead!: () => void
-  savedLoading = new Promise<void>((r) => (fileRead = r))
-  void (async () => {
-    let saved: Record<string, string> = {}
-    try {
-      saved = (await readJson<{ data: Record<string, string> }>(file()))?.data ?? {}
-    } catch {
-      // unreadable: rebuilt below
-    }
-    if (!icons) {
-      icons = saved
-      if (Object.keys(saved).length) for (const fn of updatedHooks) fn()
-    }
-    fileRead()
-    await refreshBrowseIcons()
-  })()
+  void cache.load().catch(() => {})
   return savedLoading
 }
-const loadSaved = (): void => void loadBrowseIcons()
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export function refreshBrowseIcons(): Promise<void> {
-  return (refreshing ??= (async () => {
-    let rebuilt = false
-    const map = await derived(
-      MAP_FILE,
-      [...FILES, 'ExportRecipes'],
-      async () => {
-        rebuilt = true
-        const map: Record<string, string> = {}
-        for (const f of FILES) {
-          try {
-            for (const [k, v] of Object.entries<any>(await readExport(f)))
-              if (v && typeof v.icon === 'string') map[k] = v.icon
-          } catch {
-            // one missing file only costs its pictures
-          }
-        }
-        try {
-          // blueprints show what they build
-          for (const [k, v] of Object.entries<any>(await readExport('ExportRecipes')))
-            if (!map[k] && v?.resultType && map[v.resultType]) map[k] = map[v.resultType]
-        } catch {
-          // keep the rest
-        }
-        return map
-      },
-      (m) => Object.keys(m).length >= 1000 // a bad download: do not keep it
-    )
-    if (!rebuilt || Object.keys(map).length < 1000) return
-    icons = map
-    for (const fn of updatedHooks) fn()
-  })()
+  return cache
+    .load()
+    .then(() => {
+      icons ??= cache.peek()
+    })
     .catch((e) => console.error('Picture map not refreshed:', e))
-    .finally(() => {
-      refreshing = null
-    }))
 }

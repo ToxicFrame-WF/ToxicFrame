@@ -13,6 +13,7 @@ export interface AppPrefs {
   overlayRiven: boolean // grades and listings beside the riven card on the riven screens
   overlayKeepTabbed: boolean // overlays stay up when Warframe is not the active window
   overlayInCapture: boolean // panels show in screenshots and streams (and in the app's own reads)
+  overlayTrace?: boolean // write the screen watcher's per-tick trace to overlay-trace.log
   overlayRivenKey: string // global hotkey: read the riven card on screen ('' = off)
   overlayRewardsKey?: string // global hotkey: read the reward screen now ('' = off)
   overlayToggleKey: string // global hotkey: show/hide Recommended relics ('' = off)
@@ -40,6 +41,7 @@ const DEFAULTS: AppPrefs = {
   overlayRiven: true,
   overlayKeepTabbed: false,
   overlayInCapture: false,
+  overlayTrace: false,
   overlayRivenKey: '',
   overlayToggleKey: '',
   overlayInteractKey: 'Control+Tab',

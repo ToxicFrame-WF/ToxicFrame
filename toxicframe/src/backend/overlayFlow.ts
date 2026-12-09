@@ -12,8 +12,9 @@ import {
   type GameArea
 } from './rewardReader'
 import { rewardBoxes } from './rewardGeometry'
-import { detect, sampleRects, type Screen } from './screenDetect'
+import { detect, sampleRects, type Rgb, type Screen } from './screenDetect'
 import { shotColors } from './ocr'
+import { appendCapped, traceLine, type TraceInput } from './overlayTrace'
 import { isWarframeActive, isWarframeForeground, isWarframeRunning } from './foreground'
 import { getRivenCatalog } from './marketContracts'
 import { parseRivenText } from './rivenParse'
@@ -61,60 +62,131 @@ const panelOf = (s: Screen): 'recommend' | 'rewards' | 'riven' | null =>
 
 let screenNow: Screen = 'none'
 let misses = 0
+let pickerFrames = 0 // picker frames in a row without the EE.log hint
 let era: string | null = null
 let lastEraAt = 0
 let lastRivenAt = 0
 let watching = false
 
-async function sampleScreen(shot: Shot, menuScale: number): Promise<Screen> {
+async function sampleScreen(
+  shot: Shot,
+  menuScale: number,
+  sink?: (c: Record<string, Rgb | undefined>) => void
+): Promise<Screen> {
   const rects = sampleRects(shot.width, shot.height, menuScale)
   const keys = Object.keys(rects)
   const cols = await shotColors(
     shot,
     keys.map((k) => rects[k])
   )
-  return detect(Object.fromEntries(keys.map((k, i) => [k, cols[i]])), { logScreen: hint() })
+  const named = Object.fromEntries(keys.map((k, i) => [k, cols[i]]))
+  sink?.(named)
+  return detect(named, { logScreen: hint() })
+}
+
+// one line per tick while the trace pref is on; no capture or colour work is added otherwise.
+// Lines collect in memory and go to disk at most every 5 s, one write at a time.
+let traceText: string | null = null // the file's text, read once
+let traceDirty = false
+let traceTimer: ReturnType<typeof setTimeout> | null = null
+const tracePath = (): string => platform().dataPath('overlay-trace.log')
+
+async function flushTrace(): Promise<void> {
+  traceTimer = null
+  if (!traceDirty || traceText === null) return
+  traceDirty = false
+  try {
+    await platform().writeTextAtomic(tracePath(), traceText)
+  } catch {
+    /* the trace is a courtesy */
+  }
+}
+
+async function trace(
+  t: Omit<TraceInput, 'at' | 'hint' | 'misses' | 'prev'> & { prev?: string }
+): Promise<void> {
+  const line = traceLine({ at: new Date(), hint: hint(), misses, prev: screenNow, ...t })
+  try {
+    if (traceText === null) traceText = (await platform().readText(tracePath())) ?? ''
+  } catch {
+    traceText = ''
+  }
+  traceText = appendCapped(traceText, line)
+  traceDirty = true
+  traceTimer ??= setTimeout(() => void flushTrace(), 5000)
 }
 
 export async function watchScreen(): Promise<void> {
   const prefs = getPrefs()
   const rivenUp = getOverlayState().panel === 'riven' // a hotkey-opened panel must hide on alt-tab
-  if (
-    watching ||
-    !prefs.setupDone || // no screen capture before the first-run screen is accepted
-    (!prefs.overlayRecommend && !prefs.overlayRewards && !prefs.overlayRiven && !rivenUp)
-  )
+  const tracing = !!prefs.overlayTrace
+  const skip = !prefs.setupDone
+    ? 'skipped: setup not done' // no screen capture before the first-run screen is accepted
+    : !prefs.overlayRecommend && !prefs.overlayRewards && !prefs.overlayRiven && !rivenUp
+      ? 'skipped: all overlay prefs off'
+      : // while a panel has the mouse, it (not Warframe) is the front window
+        getOverlayState().interactive
+        ? 'skipped: panel has the mouse'
+        : ''
+  if (watching) return
+  if (skip) {
+    if (tracing) void trace({ outcome: skip })
     return
-  // while a panel has the mouse, it (not Warframe) is the front window
-  if (getOverlayState().interactive) return
+  }
   watching = true
+  let colors: Record<string, Rgb | undefined> | undefined
+  let seen: Screen | undefined
+  const prevScreen = screenNow
+  let outcome = 'kept'
   let shot: Shot | undefined
   try {
     if (!(await isWarframeForeground())) {
       // keep what is shown while tabbed out (the screen is not Warframe's to read), until the game closes
-      if (prefs.overlayKeepTabbed && (await isWarframeRunning())) return
+      if (prefs.overlayKeepTabbed && (await isWarframeRunning())) {
+        outcome = 'Warframe not foreground: tabbed-out kept'
+        return
+      }
       // alt-tabbed out: the panel this watcher opened (and a hotkey-opened riven panel) must not
       // stay on top of other apps; the Settings preview and a log-opened reward panel stay
       const p = getOverlayState().panel
       if (p && (p === 'riven' || p === panelOf(screenNow))) hideOverlay(p)
       screenNow = 'none'
+      outcome = 'Warframe not foreground: closed'
       return
     }
     const area = await gameArea(true)
     shot = await captureArea(area)
-    let now = await sampleScreen(shot, prefs.menuScale)
+    let now = await sampleScreen(shot, prefs.menuScale, tracing ? (c) => (colors = c) : undefined)
+    seen = now
     // the reward track's colours also turn up mid-mission and in the riven roll animation: the
     // reward screen only counts while EE.log says it is up ("Got rewards", logged as the cards
     // appear; that event opens the panel by itself)
-    if (now === 'rewards' && screenNow !== 'rewards' && hint() !== 'rewards') now = 'none'
+    if (now === 'rewards' && screenNow !== 'rewards' && hint() !== 'rewards') {
+      now = 'none'
+      outcome = 'reward screen without the log hint'
+    }
+    // a single picker-coloured frame also turns up mid-mission: without the EE.log hint the
+    // picker needs a second frame in a row (half a second later) before its panel opens
+    pickerFrames =
+      now === 'picker' && screenNow !== 'picker' && hint() !== 'picker' ? pickerFrames + 1 : 0
+    if (pickerFrames === 1) {
+      now = 'none'
+      outcome = 'picker without the log hint: waiting for a second frame'
+    }
     // one unreadable frame is not a closed screen; the foreground answer is cached ~1 s, so right
     // after an alt-tab this frame may show another app (the tabbed-out branch decides next tick)
     if (now === 'none' && screenNow !== 'none') {
-      if (!(await isWarframeActive())) return
+      if (!(await isWarframeActive())) {
+        outcome = 'unreadable frame: Warframe not active'
+        return
+      }
       // misses at 500 ms each; a riven roll's animation can hide the button for 2 s and more, so
       // riven panels outlast it (~3 s) instead of closing and reopening every roll
       if (isRiven(screenNow)) lastRivenAt = 0 // a new card is coming: read on its first frame
-      if (++misses < (screenNow === 'rewards' ? 4 : isRiven(screenNow) ? 6 : 2)) return
+      if (++misses < (screenNow === 'rewards' ? 4 : isRiven(screenNow) ? 6 : 2)) {
+        outcome = 'unreadable frame: within the miss allowance'
+        return
+      }
     }
     misses = 0
     if (now !== screenNow) {
@@ -126,12 +198,24 @@ export async function watchScreen(): Promise<void> {
         rivenOff = false
       }
       setGameArea(area)
-      if (now === 'picker' && prefs.overlayRecommend) await openRecommend(shot, prefs.menuScale)
-      else if (now === 'rewards' && prefs.overlayRewards && getOverlayState().panel !== 'rewards')
+      outcome = `screen ${was} -> ${now}: ${panelOf(now) ? 'panel off or already up' : 'closed'}`
+      if (now === 'picker' && prefs.overlayRecommend) {
+        outcome = 'opened recommend'
+        await openRecommend(shot, prefs.menuScale)
+      } else if (
+        now === 'rewards' &&
+        prefs.overlayRewards &&
+        getOverlayState().panel !== 'rewards'
+      ) {
+        outcome = 'opened rewards'
         void showRewards(undefined, area)
+      }
       // not awaited: a riven read (OCR, listings) can take seconds and would hold up the screen
       // checks, so leaving the screen went unnoticed; it takes its own capture
-      else if (isRiven(now) && prefs.overlayRiven) void showRiven(area, undefined, now)
+      else if (isRiven(now) && prefs.overlayRiven) {
+        outcome = 'opened riven'
+        void showRiven(area, undefined, now)
+      }
     } else if (now === 'picker' && getOverlayState().panel === 'recommend') {
       // the era tab can change while the picker is open; reading is cheap, so every 2 s
       if (Date.now() - lastEraAt > 2000) {
@@ -146,10 +230,12 @@ export async function watchScreen(): Promise<void> {
       void showRiven(area, undefined, now)
     }
   } catch (e) {
+    outcome = 'error'
     warnOnce('screen watch failed:', e)
   } finally {
     shot?.release?.()
     watching = false
+    if (tracing) void trace({ colors, screen: seen, prev: prevScreen, outcome })
   }
 }
 

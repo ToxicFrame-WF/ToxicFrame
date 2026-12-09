@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildLookup, slugFor, slugForName } from '../src/renderer/src/itemLookup.ts'
+import { buildLookup, slugFor, slugForName } from '../src/backend/itemLookupCore.ts'
 
 const meta = {
   ash_prime_chassis_blueprint: {

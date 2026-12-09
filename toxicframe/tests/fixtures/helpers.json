@@ -1,0 +1,41 @@
+{
+  "statName": [
+    { "args": ["WeaponCritDamageMod"], "out": "Critical damage" },
+    { "args": ["WeaponFireRateMod", true], "out": "Attack speed" },
+    { "args": ["WeaponFireRateMod"], "out": "Fire rate" },
+    { "args": ["WeaponFactionDamageCorrupted"], "out": "Damage to Orokin" },
+    { "args": ["WeaponFooBarMod"], "out": "Foo bar" }
+  ],
+  "formatStat": [
+    { "args": ["WeaponCritDamageMod", 0.5432], "out": "+54.3%" },
+    { "args": ["WeaponFireRateMod", -0.2], "out": "-20.0%" },
+    { "args": ["WeaponFactionDamageGrineer", 0.15], "out": "x1.15" },
+    { "args": ["WeaponPunctureDepthMod", 1.25], "out": "+1.3" },
+    { "args": ["ComboDurationMod", -4], "out": "-4.0s" },
+    { "args": ["WeaponMeleeComboInitialBonusMod", 12.4], "out": "+12" }
+  ],
+  "tagOf": [
+    { "args": ["Critical Damage"], "out": "WeaponCritDamageMod" },
+    { "args": ["Damage"], "out": "WeaponDamageAmountMod" },
+    { "args": ["Damage", true], "out": "WeaponMeleeDamageMod" },
+    { "args": ["Damage vs. Orokin"], "out": "WeaponFactionDamageCorrupted" },
+    { "args": ["Fire Rate / Attack Speed"], "out": "WeaponFireRateMod" },
+    { "args": ["Nonsense"], "out": null }
+  ],
+  "validateAccelerator": [
+    { "args": [""], "out": null },
+    { "args": ["Control"], "out": "Press a key as well as the modifier" },
+    { "args": ["F5"], "out": null },
+    { "args": ["Control+K"], "out": null },
+    {
+      "args": ["K"],
+      "out": "Needs Ctrl, Alt, Shift or Win (or be a function key), or it would be taken from the game"
+    }
+  ],
+  "localDay": [
+    { "tz": "UTC", "args": ["2026-03-10T23:59:59"], "out": "2026-03-10" },
+    { "tz": "UTC", "args": ["2026-03-11T00:00:00"], "out": "2026-03-11" },
+    { "tz": "Pacific/Auckland", "args": ["2026-01-05T23:59:59"], "out": "2026-01-05" },
+    { "tz": "Pacific/Auckland", "args": ["2026-01-06T00:00:01"], "out": "2026-01-06" }
+  ]
+}

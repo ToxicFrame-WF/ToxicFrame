@@ -176,6 +176,12 @@ function OverlaysTab({ btn }: { btn: string }): React.JSX.Element {
           label="Show overlays in screenshots and streams"
           hint="For sharing on Discord. While on, the app's own screen reads see the panels too and can misread a screen; applies from the next panel shown"
         />
+        <Toggle
+          on={settings.overlayTrace}
+          onChange={(v) => updateSettings({ overlayTrace: v })}
+          label="Overlay debug trace"
+          hint="Writes what the screen watcher sees to overlay-trace.log in the app data folder, for bug reports"
+        />
         <button onClick={() => void window.api.resetOverlayPositions()} className={btn}>
           Reset overlay positions
         </button>

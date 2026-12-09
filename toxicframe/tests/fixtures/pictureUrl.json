@@ -1,0 +1,23 @@
+[
+  {
+    "picture": "https://browse.wf/a/B.png",
+    "fallback": "https://content.warframe.com/PublicExport/a/B.png!00_x-y",
+    "packed": "https://browse.wf/a/B.png#fb=https%3A%2F%2Fcontent.warframe.com%2FPublicExport%2Fa%2FB.png!00_x-y",
+    "candidates": [
+      "https://browse.wf/a/B.png",
+      "https://content.warframe.com/PublicExport/a/B.png!00_x-y"
+    ]
+  },
+  {
+    "picture": "https://browse.wf/a/B.png",
+    "fallback": null,
+    "packed": "https://browse.wf/a/B.png",
+    "candidates": ["https://browse.wf/a/B.png"]
+  },
+  {
+    "picture": "https://browse.wf/a/B.png",
+    "fallback": "https://browse.wf/a/B.png",
+    "packed": "https://browse.wf/a/B.png",
+    "candidates": ["https://browse.wf/a/B.png"]
+  }
+]

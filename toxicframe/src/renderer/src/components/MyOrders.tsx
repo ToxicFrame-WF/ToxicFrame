@@ -13,7 +13,8 @@ import { confirmBox } from './confirmBox'
 import { priceKey, requestPrices, usePriceStore } from '../hooks/priceStore'
 import { usePersisted } from '../hooks/usePersisted'
 import { updateSettings, useSettings } from '../settings'
-import { raiseTarget, undercutTarget } from '../undercutPrice'
+import { raiseTarget, undercutTarget } from '../../../backend/undercutPrice'
+import { undercutVerdict } from '../../../backend/undercut'
 import { useItemMeta } from '../hooks/useItemMeta'
 import { useInventory } from '../hooks/useInventory'
 import { useInventoryItems } from '../hooks/useInventoryItems'
@@ -361,10 +362,15 @@ export default function MyOrders({
     const p = item ? get(priceKey(item.slug, o.rank)) : undefined
     return p && p !== 'error' ? (p.lowest ?? p.price) : undefined
   }
-  const gapOf = (o: MyOrder, lowest?: number | null): number =>
-    o.type === 'sell' && lowest != null && o.platinum > undercutTarget(lowest, pct)
-      ? o.platinum - undercutTarget(lowest, pct)
-      : 0
+  // the suggested price, only for an undercut sell order (the one rule in backend/undercut.ts)
+  const targetOf = (o: MyOrder, lowest?: number | null): number | null => {
+    const v = o.type === 'sell' ? undercutVerdict(o.platinum, lowest, pct) : null
+    return v?.undercut ? v.suggested : null
+  }
+  const gapOf = (o: MyOrder, lowest?: number | null): number => {
+    const t = targetOf(o, lowest)
+    return t == null ? 0 : o.platinum - t
+  }
   const gapRow = (r: Row): number => gapOf(r.order, lowestOf(r.order, r.item))
   const needsAttn = (r: Row): boolean => gapRow(r) > 0 || invShort(r.order, r.item)
 
@@ -438,8 +444,8 @@ export default function MyOrders({
 
   const renderRow = ({ order, item }: Row): React.JSX.Element => {
     const lowest = lowestOf(order, item)
-    const gap = gapOf(order, lowest)
-    const undercut = gap > 0
+    const target = targetOf(order, lowest)
+    const undercut = target != null
     const raise = raiseOf(order, lowest)
     const busy = busyIds.has(order.id)
     const editing = editId === order.id
@@ -521,16 +527,9 @@ export default function MyOrders({
               {sell ? (
                 lowest != null ? (
                   // one wording for every row; the colour says good (green) or act (amber).
-                  // With an undercut % you can be at or under the lowest and still above the target.
                   <span
                     className={undercut ? 'text-amber-300' : 'text-emerald-300'}
-                    title={
-                      !undercut
-                        ? undefined
-                        : order.platinum > lowest
-                          ? 'Someone is selling cheaper'
-                          : `Not ${pct}% under the lowest seller yet`
-                    }
+                    title={undercut ? 'Someone is selling cheaper' : undefined}
                   >
                     lowest {lowest}p · you{' '}
                     {order.platinum === lowest
@@ -575,8 +574,8 @@ export default function MyOrders({
                   {undercut && (
                     <button
                       disabled={busy}
-                      onClick={() => matchLowest(order, undercutTarget(lowest!, pct))}
-                      title={`Lower your price to ${undercutTarget(lowest!, pct)}${
+                      onClick={() => matchLowest(order, target!)}
+                      title={`Lower your price to ${target}${
                         pct > 0 ? ` (${pct}% under the lowest, ${lowest}p)` : ''
                       }${
                         median != null && lowest! < median * 0.85
@@ -585,7 +584,7 @@ export default function MyOrders({
                       }`}
                       className="rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-slate-900 hover:bg-amber-400 disabled:opacity-50"
                     >
-                      {pct > 0 ? `Undercut → ${undercutTarget(lowest!, pct)}` : `Match ${lowest}`}
+                      {pct > 0 ? `Undercut → ${target}` : `Match ${lowest}`}
                     </button>
                   )}
                   {raise != null && (
@@ -999,7 +998,9 @@ function BulkMatch({
     .filter((r) =>
       raising
         ? r.target != null
-        : r.target != null && r.target < r.order.platinum && r.lowest! >= min
+        : r.target != null &&
+          undercutVerdict(r.order.platinum, r.lowest).undercut &&
+          r.lowest! >= min
     )
   const chosen = picked ?? new Set(preview.map((r) => r.order.id))
 
@@ -1027,7 +1028,11 @@ function BulkMatch({
           continue
         }
         const target = undercutTarget(live.lowest, pct, min)
-        if (target >= r.order.platinum || live.lowest < min) {
+        if (
+          !undercutVerdict(r.order.platinum, live.lowest).undercut ||
+          live.lowest < min ||
+          target >= r.order.platinum // the floor would leave the price as it is
+        ) {
           setLog((l) => ({ ...l, [id]: `Live lowest is ${live.lowest}, unchanged` }))
           continue
         }

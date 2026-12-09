@@ -2,7 +2,7 @@
 // bill of materials (resources, the blueprint, and sub-components to craft), built once from
 // the browse.wf catalog. The renderer aggregates these across the player's favourites into a shopping list.
 
-import { imageFor } from './browseIcons'
+import { imageFor, onIconsUpdated } from './browseIcons'
 import { cleanName, countsForMastery } from './masteryCore'
 import { onCatalogUpdated, peekCatalog, type CatalogComponent } from './browseCatalog'
 
@@ -45,6 +45,7 @@ export const resetCraftingCache = (): void => {
 }
 
 onCatalogUpdated(resetCraftingCache)
+onIconsUpdated(resetCraftingCache)
 
 export function getCraftables(): CraftItem[] {
   if (cache) return cache

@@ -1,7 +1,8 @@
 import PlatIcon from '../PlatIcon'
 import NcCard from '../NcCard'
 import type { RivenCard } from '../../rivens'
-import { oddsText, planFit } from '../../rivenPlan'
+import { planFit } from '../../../../backend/rivenPlan'
+import { oddsText } from '../../rivenOdds'
 import { useSettings } from '../../settings'
 
 export interface RivenData {

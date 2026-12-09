@@ -5,7 +5,7 @@ import { loadModStats } from './modStats'
 import { loadRelicData } from './gameData'
 import { getStarchartData } from './starchart'
 import { loadBrowseIcons, refreshBrowseIcons } from './browseIcons'
-import { loadSavedItemMeta } from './itemMeta'
+import { peekItemMeta } from './itemMeta'
 import { loadMarketStats } from './marketScan'
 
 // Item data is built from several downloaded sources (browse.wf, DE drop tables and export, wiki).
@@ -14,7 +14,7 @@ let sources: Promise<unknown> | null = null
 const loadAll = (): Promise<unknown> =>
   Promise.allSettled([
     loadBrowseIcons(),
-    loadSavedItemMeta(),
+    peekItemMeta(), // starts the saved copy loading; the update event tells the caches built from it
     loadMarketStats(),
     loadCatalog(),
     loadDropTables(),

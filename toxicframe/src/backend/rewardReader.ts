@@ -1,7 +1,7 @@
 import { readBoxes } from './ocr'
 import { isWarframeForeground } from './foreground'
 import { eraFromText, matchPart } from './partMatch'
-import { parseCycleCost } from '../renderer/src/rivenPlan'
+import { parseCycleCost } from './rivenPlan.ts'
 import {
   RIVEN_BUTTON,
   RIVEN_OLD_OFFSET,

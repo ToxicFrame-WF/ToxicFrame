@@ -145,12 +145,15 @@ test('no screen: nothing; picker: recommend with era after one OCR call', async 
   assert.equal(getOverlayState().panel, null)
   assert.equal(ocrCalls, 0)
   colors = PICKER
+  await tick() // no EE.log hint: one picker frame is not enough (mid-mission false alarms)
+  assert.equal(getOverlayState().panel, null)
+  assert.equal(ocrCalls, 0)
   await tick()
   assert.equal(getOverlayState().panel, 'recommend')
   assert.deepEqual(getOverlayState().data, { era: 'Lith' })
   assert.equal(ocrCalls, 1)
   assert.ok(panelCalls.includes('show recommend'))
-  assert.equal(released, 2) // every shot is released
+  assert.equal(released, 3) // every shot is released
   const n = ocrCalls
   await tick() // unchanged screen: no OCR within 2 s
   assert.equal(ocrCalls, n)
@@ -163,6 +166,24 @@ test('screen gone: panel hides after two misses', async () => {
   await tick()
   assert.equal(getOverlayState().panel, null)
   assert.ok(panelCalls.includes('hide recommend'))
+})
+
+test('picker: a lone hint-less frame never opens it; with the EE.log hint one frame does', async () => {
+  colors = PICKER
+  await tick()
+  colors = {} // the next frame is something else: a mid-mission false alarm
+  await tick()
+  await tick()
+  assert.equal(getOverlayState().panel, null)
+  onGameEvent({ type: 'relicPicker' })
+  colors = PICKER
+  await tick()
+  assert.equal(getOverlayState().panel, 'recommend')
+  colors = {}
+  await tick()
+  await tick()
+  assert.equal(getOverlayState().panel, null)
+  onGameEvent({ type: 'loading' }) // clears the hint for the tests below
 })
 
 test('rewards screen: pixels alone never open it, the log does; cards read in one OCR call', async () => {
@@ -189,6 +210,7 @@ test('rewards screen: pixels alone never open it, the log does; cards read in on
   await new Promise((r) => setTimeout(r, 600)) // no relic data here: the read finds no names
   assert.equal(getOverlayState().panel, null)
   colors = PICKER // the rest runs on the recommend panel
+  await tick()
   await tick()
   assert.equal(getOverlayState().panel, 'recommend')
 })

@@ -1,9 +1,11 @@
-import { platform } from './platform/platform'
-import { derived, readExport } from './browseExports'
+import { platform, readJson, writeJsonAtomic } from './platform/platform'
+import { exportVersion, readExport } from './browseExports'
+import { cachedLoad } from './cachedLoad'
 import { shared } from './shared'
 import { noteBuildLabel } from './wikiWares'
 import {
   buildWorldState,
+  conquestTexts,
   challengeName,
   parseIncursions,
   NO_NAMES,
@@ -43,7 +45,6 @@ const FACTION: Record<string, string> = {
 const NAMES_FILE = 'worldstate-names-6.json' // derived from the shared export files, see browseExports
 // the dictionary has mission names in capitals; title case matches MISSION_TYPES and reads better
 const titleCase = (s = ''): string => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
-let names: Promise<Names> | null = null
 
 async function buildNames(): Promise<Names> {
   const [regions, dict] = await Promise.all([readExport('ExportRegions'), readExport('dict.en')])
@@ -69,10 +70,13 @@ async function buildNames(): Promise<Names> {
   const [types, challengeList, osdict] = await Promise.all([
     readExport('ExportMissionTypes').catch(() => ({})),
     readExport('ExportChallenges').catch(() => ({})),
+    // a failed dictionary fails the whole build, so the old names file is kept (not {} saved)
     platform()
       .fetch('https://oracle.browse.wf/dicts/en.json', { headers: UA })
-      .then((r) => (r.ok ? r.json() : {}))
-      .catch(() => ({}))
+      .then((r) => {
+        if (!r.ok) throw new Error(`oracle dictionary returned ${r.status}`)
+        return r.json()
+      })
   ])
   for (const [mt, t] of Object.entries<any>(types))
     if (dict[t?.name]) missions[mt] ??= titleCase(dict[t.name])
@@ -81,23 +85,38 @@ async function buildNames(): Promise<Names> {
     const text = dict[c?.description]?.split('\r\n').pop()
     if (text) challenges[path] = text.split('|COUNT|').join(String(c.requiredCount ?? ''))
   }
-  const os: Record<string, string> = {}
-  for (const [k, v] of Object.entries<string>(osdict as Record<string, string>))
-    if (/Conquest/.test(k)) os[k] = v
+  const os = conquestTexts(osdict as Record<string, string>)
   return { nodes, missions, dict: keep, challenges, os }
 }
 
-// Rebuilt only when one of its export files changed.
-export function loadNames(): Promise<Names> {
-  return (names ??= derived(
-    NAMES_FILE,
-    ['ExportRegions', 'dict.en', 'ExportMissionTypes', 'ExportChallenges'],
-    buildNames
-  ).catch((e) => {
-    names = null // try again next time
-    throw e
-  }))
-}
+// Rebuilt only when one of its export files changed (checked hourly). The saved file keeps its
+// { key, data } shape; at and v are added. A failed oracle dictionary keeps the old file.
+const NAMES_SOURCES = ['ExportRegions', 'dict.en', 'ExportMissionTypes', 'ExportChallenges']
+let onDisk: { key: string; data: Names } | null = null
+let builtKey = ''
+const namesCache = cachedLoad<Names>({
+  download: async () => {
+    // a file that cannot be had counts as 'missing'; buildNames decides if it can live without it
+    builtKey = (
+      await Promise.all(NAMES_SOURCES.map((n) => exportVersion(n).catch(() => 'missing')))
+    ).join('|')
+    if (onDisk?.key === builtKey) return onDisk.data
+    return buildNames()
+  },
+  readSaved: async () => {
+    const s = await readJson<{ key: string; data: Names; at?: number; v?: number }>(
+      platform().dataPath(NAMES_FILE)
+    ).catch(() => null)
+    // an empty dictionary (saved by an old build when the fetch failed) is rebuilt
+    if (!s?.data || !Object.keys(s.data.os ?? {}).length) return null
+    onDisk = { key: s.key, data: s.data }
+    return { at: s.at ?? 0, v: s.v, data: s.data }
+  },
+  save: (s) => writeJsonAtomic(platform().dataPath(NAMES_FILE), { key: builtKey, ...s }),
+  empty: NO_NAMES,
+  maxAge: 60 * 60 * 1000
+})
+export const loadNames = namesCache.load
 
 // browse.wf's "oracle" (credit: https://browse.wf): Zariman faction, every syndicate's bounties and
 // invasion mission types. Plus the daily Steel Path incursions. Cached a few minutes.
@@ -114,10 +133,12 @@ const SYNDICATES: Record<string, string> = {
 interface Oracle {
   zariman?: Cycle
   bounties?: WorldState['bounties']
-  invasionTypes: Map<string, string[]> // invasion id -> mission types
+  invasionTypes: Record<string, string[]> // invasion id -> mission types
+  at: number // when it was downloaded, to tell a saved copy from a fresh one
   incursions?: WorldState['incursions']
 }
-let oracleCache: { at: number; data: Oracle } | null = null
+const ORACLE_MAX_AGE = 5 * 60 * 1000
+const ORACLE_FILE = 'worldstate-oracle-1.json'
 
 async function getJson(url: string): Promise<any> {
   const res = await platform().fetch(url, { headers: { Accept: 'application/json', ...UA } })
@@ -125,14 +146,12 @@ async function getJson(url: string): Promise<any> {
   return res.json()
 }
 
-const fetchOracle = shared(fetchOracleOnce)
-async function fetchOracleOnce(
-  nodeName: (id: string) => string,
-  nodeType: (id: string) => string,
-  challengeText: Record<string, string> = {}
-): Promise<Oracle> {
-  if (oracleCache && Date.now() - oracleCache.at < 5 * 60 * 1000) return oracleCache.data
-  const data: Oracle = { invasionTypes: new Map() }
+async function downloadOracle(): Promise<Oracle> {
+  const n = await loadNames()
+  const nodeName = (id: string): string => n.nodes[id]?.value ?? id
+  const nodeType = (id: string): string => n.nodes[id]?.type ?? ''
+  const challengeText = n.challenges ?? {}
+  const data: Oracle = { invasionTypes: {}, at: Date.now() }
   const [bounty, invasions, incursions] = await Promise.allSettled([
     getJson(ORACLE + 'bounty-cycle'),
     getJson(ORACLE + 'invasions'),
@@ -153,12 +172,14 @@ async function fetchOracleOnce(
         challenge: challengeText[x.challenge] ?? challengeName(String(x.challenge ?? ''))
       }))
     }))
-  } else if (bounty.status === 'rejected')
-    console.error('browse.wf oracle bounties:', bounty.reason)
-  if (invasions.status === 'fulfilled')
-    for (const inv of invasions.value?.invasions ?? [])
-      if (inv.id && Array.isArray(inv.missions))
-        data.invasionTypes.set(String(inv.id), inv.missions)
+  } else
+    throw new Error(
+      `browse.wf oracle bounties: ${bounty.status === 'rejected' ? bounty.reason : 'no expiry'}`
+    )
+  if (invasions.status === 'rejected')
+    throw new Error(`browse.wf oracle invasions: ${invasions.reason}`)
+  for (const inv of invasions.value?.invasions ?? [])
+    if (inv.id && Array.isArray(inv.missions)) data.invasionTypes[String(inv.id)] = inv.missions
   if (incursions.status === 'fulfilled' && incursions.value) {
     const today = parseIncursions(incursions.value)
     if (today)
@@ -168,9 +189,22 @@ async function fetchOracleOnce(
         expiry: today.expiry
       }
   }
-  oracleCache = { at: Date.now(), data }
   return data
 }
+
+const oracleCache = cachedLoad<Oracle | null>({
+  download: downloadOracle,
+  readSaved: async () => {
+    const s = await readJson<{ at: number; v?: number; data: Oracle }>(
+      platform().dataPath(ORACLE_FILE)
+    ).catch(() => null)
+    return s?.data ? { at: s.at, v: s.v, data: s.data } : null
+  },
+  save: (s) => writeJsonAtomic(platform().dataPath(ORACLE_FILE), s),
+  empty: null,
+  maxAge: ORACLE_MAX_AGE,
+  retryAfter: ORACLE_MAX_AGE // bounties turn over every 2.5 h: an hour's wait is too long here
+})
 
 // Reward names and pictures come from the item data; the host plugs it in at startup.
 // both builds call setWorldItemLookup at startup with gameData's lookups (index.ts, backend.ts)
@@ -191,21 +225,12 @@ async function loadWorldState(): Promise<WorldState | null> {
   }
   try {
     // names are a nice-to-have: without browse.wf the screens show raw node ids instead of nothing
-    const [res, n] = await Promise.all([
-      platform().fetch(FEED, { headers: UA }),
-      loadNames().catch((e) => {
-        console.error('Could not load browse.wf names:', e)
-        return NO_NAMES
-      })
-    ])
+    const [res, n] = await Promise.all([platform().fetch(FEED, { headers: UA }), loadNames()])
     if (!res.ok) throw new Error(`DE world state returned ${res.status}`)
     const ws: any = await res.json()
     void noteBuildLabel(ws.BuildLabel)
-    const oracle = await fetchOracle(
-      (id) => n.nodes[id]?.value ?? id,
-      (id) => n.nodes[id]?.type ?? '',
-      n.challenges
-    )
+    // nothing downloaded and nothing saved: bounties and invasion types are left out
+    const oracle = (await oracleCache.load()) ?? { invasionTypes: {}, at: Date.now() }
     const data = buildWorldState(ws, n, {
       itemName: (path) => items.name(path) ?? prettyPath(path),
       itemImage: (name, uniqueName) => items.image(name, uniqueName),
@@ -213,10 +238,10 @@ async function loadWorldState(): Promise<WorldState | null> {
     })
     data.bounties = oracle.bounties
     data.incursions = oracle.incursions
+    data.oracleStale = Date.now() - oracle.at >= 2 * ORACLE_MAX_AGE
     // invasion titles get their mission types, e.g. "Kiliken (Venus) · Exterminate / Sabotage"
     for (const e of data.rewardEntries) {
-      const types =
-        e.kind === 'invasion' && oracle.invasionTypes.get(e.id.replace(/^invasion-/, ''))
+      const types = e.kind === 'invasion' && oracle.invasionTypes[e.id.replace(/^invasion-/, '')]
       if (types) e.title += ` · ${[...new Set(types)].join(' / ')}`
     }
     cache = { at: Date.now(), data }

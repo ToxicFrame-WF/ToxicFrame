@@ -1,9 +1,9 @@
 import { platform } from './platform/platform'
 import { getNotifyConfig, notify, setNotifyConfig, validWebhook } from './notify'
 import { searchAuctions, type Listing } from './rivenSearch'
-import type { Filter } from '../renderer/src/rivenFilter'
-import { newHits } from '../renderer/src/rivenFair'
-import { migratePlans } from '../renderer/src/rivenPlan'
+import type { Filter } from './rivenFilter'
+import { newHits } from './rivenFair.ts'
+import { migratePlans } from './rivenPlan.ts'
 
 // Riven sniper: saved alerts (weapon + Finder filter + optional "x% under fair" threshold), polled in
 // the background one weapon at a time, at least 60 s apart per weapon, through searchAuctions (and

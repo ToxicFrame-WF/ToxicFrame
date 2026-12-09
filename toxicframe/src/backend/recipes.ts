@@ -1,3 +1,4 @@
+import { plainLotusPath } from './lotusPath.ts'
 import { readExport } from './browseExports'
 
 // What each craftable thing is made of, from the game's own recipe export (via browse.wf):
@@ -25,7 +26,7 @@ async function load(): Promise<RecipeMap> {
       if (!r.resultType || out[r.resultType] || !r.ingredients?.length) continue
       out[r.resultType] = r.ingredients
         .filter((i) => i.ItemType)
-        .map((i) => [i.ItemType!.replace('/Lotus/StoreItems/', '/Lotus/'), i.ItemCount ?? 1])
+        .map((i) => [plainLotusPath(i.ItemType!), i.ItemCount ?? 1])
     }
     return out
   } catch (e) {

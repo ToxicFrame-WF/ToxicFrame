@@ -1,5 +1,6 @@
 import { platform, readJson } from './platform/platform.ts'
-import { applySnapshot, localDay, relicsTraded, type StatsHistory } from './statsMath.ts'
+import { localDay } from './localDay.ts'
+import { applySnapshot, relicsTraded, type StatsHistory } from './statsMath.ts'
 import { getTrades } from './tradeLog.ts'
 
 // Saves one stats row per day each time the inventory refreshes, for the Stats page.

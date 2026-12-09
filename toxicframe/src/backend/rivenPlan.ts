@@ -1,4 +1,4 @@
-import { tagOf } from './rivenFilter.ts'
+import { tagOf } from './rivenStats.ts'
 
 // Riven plans: what to roll for (wanted positives, accepted negatives, min roll strength), the odds
 // one cycle (reroll) gets there, how a card measures up, and the riven-sniper.json migration.
@@ -52,10 +52,6 @@ export function planOdds(
   const p = rivenOdds(pool, w)
   return p > 0 ? { cycles: 1 / p, kuva: Math.round(cycleKuva(rerolls) / p / 100) * 100 } : undefined
 }
-export const oddsText = (o?: { cycles: number; kuva: number }): string =>
-  o
-    ? `≈1 in ${o.cycles < 10 ? o.cycles.toFixed(1) : Math.round(o.cycles)} cycles · ~${(o.kuva / 1000).toFixed(o.kuva < 10000 ? 1 : 0)}k kuva`
-    : ''
 
 // The cycle button text ("CYCLE FOR 3,500") -> kuva; undefined when it does not read.
 // OCR puts noise where the Kuva icon is and can read a 0 as "o"; only a price on the ladder (or

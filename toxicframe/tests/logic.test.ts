@@ -15,7 +15,7 @@ import {
   rollGrade,
   statName
 } from '../src/renderer/src/rivens.ts'
-import { cycleKuva, migratePlans, planFit, rivenOdds } from '../src/renderer/src/rivenPlan.ts'
+import { cycleKuva, migratePlans, planFit, rivenOdds } from '../src/backend/rivenPlan.ts'
 import { variantMap } from '../src/renderer/src/rivenVariants.ts'
 import { fillLostLabel, parseRivenText } from '../src/backend/rivenParse.ts'
 import { rewardBoxes } from '../src/backend/rewardGeometry.ts'
@@ -410,7 +410,7 @@ test('world state from DE feed shapes', () => {
   )
 })
 
-import { localDay } from '../src/backend/statsMath.ts'
+import { localDay } from '../src/backend/localDay.ts'
 test('stats days use the local calendar day', () => {
   assert.equal(localDay(new Date(2026, 0, 5, 0, 30)), '2026-01-05')
 })
@@ -1298,7 +1298,8 @@ test('weekly: Elite mode spends pulses at the unlock, ticks Deep only at 37', ()
 })
 
 import { summarize } from '../src/backend/marketMath.ts'
-import { setDeals, flips, movers, liquidity } from '../src/renderer/src/marketTools.ts'
+import { setDeals, movers, liquidity } from '../src/renderer/src/marketTools.ts'
+import { flips } from '../src/backend/marketRules.ts'
 const AT = Date.parse('2026-11-24T00:00:00Z')
 const daysAgo = (n: number): string => new Date(AT - n * 86_400_000).toISOString()
 test('market summary: last 7 calendar days, recent orders only, unranked only', () => {
@@ -1451,13 +1452,7 @@ test('trade flips: a set needing a part twice counts both bought copies', () => 
   assert.equal(s.flips[0].profit, 50)
   assert.deepEqual(s.held, [])
 })
-import {
-  onlineBest,
-  liveSet,
-  liveFlip,
-  resale,
-  untrolled
-} from '../src/renderer/src/marketTools.ts'
+import { onlineBest, liveSet, liveFlip, resale, untrolled } from '../src/backend/marketRules.ts'
 test('live checks: in-game orders only, set and flip profit, gone when nobody sells', () => {
   const b = onlineBest({
     sell: [
@@ -2004,7 +1999,7 @@ test('riven text: icon letters, %-as-0/0 and the heavy-attack line', () => {
 })
 
 test('fair price: lower quartile of comparables, trimmed, needs 6', async () => {
-  const { fairPrice, dealScore } = await import('../src/renderer/src/rivenFair.ts')
+  const { fairPrice, dealScore } = await import('../src/backend/rivenFair.ts')
   const mk = (id: string, price: number, s: string[]): never =>
     ({ id, price, attrs: s.map((slug) => ({ slug, positive: true })) }) as never
   const me = mk('me', 50, ['a', 'b', 'c'])
@@ -2089,7 +2084,7 @@ test('riven history: one snapshot per 6 h, old ones thin out and expire', async 
 })
 
 test('sniper: only online sellers, once per auction id, deal threshold', async () => {
-  const { newHits } = await import('../src/renderer/src/rivenFair.ts')
+  const { newHits } = await import('../src/backend/rivenFair.ts')
   const mk = (id: string, price: number, status: string): never =>
     ({
       id,

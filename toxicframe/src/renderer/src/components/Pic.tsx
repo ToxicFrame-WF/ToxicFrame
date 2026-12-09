@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { pictureCandidates } from '../../../backend/pictureUrl'
+import { pictureCandidates } from '../pictureUrl'
 
 // Square picture that is always drawn at its true proportions (as a background image, so
 // it can never be stretched). Tries `src`, then `fallback`, then shows `letter`.

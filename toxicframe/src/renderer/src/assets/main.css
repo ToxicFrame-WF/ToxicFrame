@@ -17,7 +17,7 @@
   --font-tektur: 'Tektur', 'Bahnschrift', 'Segoe UI', sans-serif;
 }
 
-/* Alecaframe-style dark navy palette: recolors the slate classes used across the app */
+/* Dark navy base palette: recolors the slate classes used across the app */
 @theme {
   --color-slate-950: #0b0e18;
   --color-slate-900: #11162a;

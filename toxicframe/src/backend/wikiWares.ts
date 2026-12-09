@@ -1,5 +1,5 @@
 import { platform, readJson, writeJsonAtomic } from './platform/platform'
-import { cachedLoad } from './cachedLoad'
+import { cachedLoad, type Saved } from './cachedLoad'
 import { WIKI_WARES } from './syndicateWares'
 import {
   mergeWares,
@@ -14,7 +14,6 @@ import {
 
 // Vendor wares from the wiki's SynOfferBox lists, merged over the hand copy in syndicateWares.ts
 // (per vendor: the parsed list, else the hand copy). Weekly, daily for 5 days after a game update.
-const BACKOFF = 10 * 60 * 1000
 const file = (): string => platform().dataPath('wiki-wares-1.json')
 const labelFile = (): string => platform().dataPath('wiki-wares-label.json')
 type Parsed = Record<string, Ware[]>
@@ -58,18 +57,12 @@ async function download(): Promise<Parsed> {
   return (prev = out)
 }
 
-const listeners: Array<() => void> = []
-export function onWikiWaresUpdated(fn: () => void): void {
-  listeners.push(fn)
-}
-
-let mem: Record<string, Ware[]> | null = null
-const load = cachedLoad<Parsed>({
+const cache = cachedLoad<Parsed>({
   download,
   readSaved: async () => {
     await loadLabel()
     try {
-      const saved = await readJson<{ at: number; data: Parsed }>(file())
+      const saved = await readJson<Saved<Parsed>>(file())
       if (saved) prev = saved.data
       return saved
     } catch {
@@ -79,17 +72,16 @@ const load = cachedLoad<Parsed>({
   save: (s) => writeJsonAtomic(file(), s),
   empty: {},
   maxAge: 7 * 24 * 60 * 60 * 1000,
-  isDue: (at, now) => wikiWaresDue(now, at, label.changedAt),
-  backoff: BACKOFF
+  isDue: (at, now) => wikiWaresDue(now, at, label.changedAt)
 })
 
+export const onWikiWaresUpdated = cache.onUpdated
+
 // What is in memory now: the hand copy until the first load finished. Starts a background load.
+let merged: { from: Parsed; to: Record<string, Ware[]> } | null = null
 export function peekWikiWares(): Record<string, Ware[]> {
-  void load().then((data) => {
-    const merged = mergeWares(data, WIKI_WARES)
-    const changed = JSON.stringify(mem ?? WIKI_WARES) !== JSON.stringify(merged)
-    mem = merged
-    if (changed) listeners.forEach((f) => f())
-  })
-  return mem ?? WIKI_WARES
+  const parsed = cache.peek()
+  if (!parsed) return WIKI_WARES
+  if (merged?.from !== parsed) merged = { from: parsed, to: mergeWares(parsed, WIKI_WARES) }
+  return merged.to
 }

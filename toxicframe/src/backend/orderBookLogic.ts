@@ -1,8 +1,10 @@
-import { onlineBest, untrolled, type Best } from '../renderer/src/marketTools.ts'
+import { onlineBest, type Best } from './marketRules.ts'
+import { sampleSells, SAMPLE } from './undercut.ts'
+
+export { SAMPLE }
 
 // The shared "best online orders per item" cache, without Electron: tests inject fetch and clock.
 export const MAX_AGE_MS = 10 * 60 * 1000 // a cached entry counts as fresh for 10 minutes
-export const SAMPLE = 5 // the top endpoint returns at most 5 orders per side
 
 export interface BookOrder {
   id: string
@@ -73,21 +75,14 @@ function median(sorted: number[]): number | null {
   return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null
 }
 
-// The item price: troll-filtered cheapest online sells, your own order left out.
+// The item price: the undercut.ts sample (top in-game, non-troll sellers, your own order left out).
 export function priceFromEntry(
   e: BookEntry,
   slug: string,
   med7 = 0,
   me: string | null = null
 ): PriceResult {
-  const own = (o: BookOrder): boolean => !!me && o.userSlug === me
-  const prices = untrolled(
-    e.sell.filter((o) => !own(o)).map((o) => o.platinum),
-    med7,
-    'sell'
-  )
-    .sort((a, b) => a - b)
-    .slice(0, SAMPLE)
+  const prices = sampleSells(e.sell, { me }, undefined, med7)
   return {
     slug,
     price: median(prices),

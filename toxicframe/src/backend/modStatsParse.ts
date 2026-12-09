@@ -1,4 +1,5 @@
 // Pure parsing of DE's Public Export (mod and arcane level stats). Electron-free for tests.
+import { plainLotusPath } from './lotusPath.ts'
 export type ModStats = Record<string, string[][]>
 
 // Index lines look like `ExportUpgrades_en.json!00_<hash>` (the picture list has no `_en`):
@@ -27,7 +28,7 @@ function addAll(out: ModStats, json: string | undefined): void {
   for (const list of Object.values(data)) {
     for (const e of Array.isArray(list) ? list : []) {
       if (!e.uniqueName || !Array.isArray(e.levelStats)) continue
-      out[e.uniqueName.replace('/Lotus/StoreItems/', '/Lotus/')] = e.levelStats.map((l) =>
+      out[plainLotusPath(e.uniqueName)] = e.levelStats.map((l) =>
         Array.isArray(l.stats) ? l.stats : []
       )
     }

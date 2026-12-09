@@ -121,6 +121,7 @@ export interface WorldState {
   fissures: Fissure[]
   incursions?: { nodes: string[]; types?: string[]; expiry: string } // today's Steel Path incursions
   bounties?: { syndicate: string; expiry: string; list: { node: string; challenge: string }[] }[]
+  oracleStale?: boolean // bounties / incursions come from a saved copy: may be out of date
   archimedea?: Archimedea[] // Deep and Temporal Archimedea of this week
   fetchedAt: number
 }
@@ -469,4 +470,13 @@ export function challengeName(path: string): string {
   return prettyPath(path)
     .replace(/ Challenge$/, '')
     .replace(new RegExp(`^${group} `), '')
+}
+
+// The oracle dictionary's Archimedea texts. An empty or missing dictionary is a failed download,
+// so it is never saved over a good one.
+export function conquestTexts(osdict: Record<string, string>): Record<string, string> {
+  const os: Record<string, string> = {}
+  for (const [k, v] of Object.entries(osdict ?? {})) if (/Conquest/.test(k)) os[k] = v
+  if (!Object.keys(os).length) throw new Error('oracle dictionary had no texts')
+  return os
 }

@@ -1,3 +1,5 @@
+import { cachedLoad, type Cache } from './cachedLoad.ts'
+
 // One copy of each browse.wf export file: downloaded at most once per MAX_AGE, kept raw on disk, one
 // shared download per file. After MAX_AGE a conditional request (ETag) checks if it really changed.
 // `version` names the content (the ETag), so data derived from a file can tell when to rebuild.
@@ -14,7 +16,6 @@ export interface ExportDeps {
   write: (name: string, text: string | null, meta: ExportMeta) => void | Promise<void> // null text = keep the file
   now?: () => number
   maxAge?: number
-  backoff?: number
 }
 
 // browse.wf's stand-in for arcanes that have no picture of their own yet (codexSecret ones such as
@@ -22,7 +23,6 @@ export interface ExportDeps {
 export const isPlaceholderIcon = (icon: string): boolean => /\/ArcaneProjectionCT\.png$/.test(icon)
 
 export const EXPORT_MAX_AGE = 7 * 24 * 60 * 60 * 1000
-const EXPORT_BACKOFF = 10 * 60 * 1000 // after a failed download
 
 export function createExportStore(d: ExportDeps): {
   ensure: (name: string) => Promise<string>
@@ -30,44 +30,42 @@ export function createExportStore(d: ExportDeps): {
 } {
   const now = d.now ?? Date.now
   const maxAge = d.maxAge ?? EXPORT_MAX_AGE
-  const backoff = d.backoff ?? EXPORT_BACKOFF
-  const inflight = new Map<string, Promise<string>>()
-  const failedAt = new Map<string, number>()
-
-  async function refresh(name: string, meta: ExportMeta | null): Promise<string> {
-    try {
-      const got = await d.fetch(name, meta?.version)
-      if ('notModified' in got && meta) {
-        await d.write(name, null, { at: now(), version: meta.version })
-        return meta.version
-      }
-      if ('notModified' in got) throw new Error(`${name}: 304 without a saved copy`)
-      if (!got.text.trimStart().startsWith('{')) throw new Error(`${name}: not JSON`)
-      const version = got.etag ?? String(now())
-      await d.write(name, got.text, { at: now(), version })
-      return version
-    } catch (e) {
-      failedAt.set(name, now())
-      if (meta) {
-        console.error(`Could not refresh ${name}, keeping the old copy:`, e)
-        return meta.version
-      }
-      throw e
+  // one cache per file: its saved meta { at, version } is the saved copy; the download writes the raw text
+  const caches = new Map<string, Cache<{ version: string }>>()
+  const cacheFor = (name: string): Cache<{ version: string }> => {
+    let c = caches.get(name)
+    if (!c) {
+      c = cachedLoad<{ version: string }>({
+        download: async () => {
+          const meta = await d.readMeta(name)
+          const got = await d.fetch(name, meta?.version)
+          if ('notModified' in got) {
+            if (!meta) throw new Error(`${name}: 304 without a saved copy`)
+            return { version: meta.version }
+          }
+          if (!got.text.trimStart().startsWith('{')) throw new Error(`${name}: not JSON`)
+          const version = got.etag ?? String(now())
+          await d.write(name, got.text, { at: now(), version })
+          return { version }
+        },
+        readSaved: async () => {
+          const meta = await d.readMeta(name)
+          return meta ? { at: meta.at, data: { version: meta.version } } : null
+        },
+        save: (s) => d.write(name, null, { at: s.at, version: s.data.version }),
+        empty: { version: '' },
+        maxAge,
+        now
+      })
+      caches.set(name, c)
     }
+    return c
   }
 
   const ensure = async (name: string): Promise<string> => {
-    const meta = await d.readMeta(name)
-    if (meta && now() - meta.at < maxAge) return Promise.resolve(meta.version)
-    const running = inflight.get(name)
-    if (running) return running
-    if (now() - (failedAt.get(name) ?? -Infinity) < backoff)
-      return meta
-        ? Promise.resolve(meta.version)
-        : Promise.reject(new Error(`${name}: download failed`))
-    const p = refresh(name, meta).finally(() => inflight.delete(name))
-    inflight.set(name, p)
-    return p
+    const { version } = await cacheFor(name).load()
+    if (!version) throw new Error(`${name}: download failed`)
+    return version
   }
 
   // parsed fresh on every call and not kept: callers cut it down and let it go

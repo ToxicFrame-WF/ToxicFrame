@@ -1,6 +1,6 @@
 import lzma from 'lzma/src/lzma-d-min.js' // decompress-only script: runs in Node and in a browser
 import { platform, readJson, writeJsonAtomic } from './platform/platform'
-import { cachedLoad } from './cachedLoad'
+import { cachedLoad, type Saved } from './cachedLoad'
 import { parseIndex } from './modStatsParse'
 import { buildDeExport, EMPTY_DE, type DeExport } from './deExportParse'
 
@@ -9,7 +9,6 @@ import { buildDeExport, EMPTY_DE, type DeExport } from './deExportParse'
 const ORIGINS = ['https://origin.warframe.com', 'https://content.warframe.com']
 const MANIFEST = 'https://content.warframe.com/PublicExport/Manifest/'
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000
-const BACKOFF = 10 * 60 * 1000
 const MIN_MODS = 1000 // fewer means a broken export: keep the old copy
 const HEADERS = { 'User-Agent': 'ToxicFrame/0.1' }
 const file = (): string => platform().dataPath('de-export-2.json')
@@ -64,42 +63,21 @@ async function download(): Promise<DeExport> {
   return data
 }
 
-const loader = cachedLoad<DeExport>({
+const cache = cachedLoad<DeExport>({
   download,
   readSaved: async () => {
     try {
-      const s = await readJson<{ at: number; data: DeExport }>(file())
-      return s && { at: s.at, data: { ...EMPTY_DE, ...s.data } }
+      const s = await readJson<Saved<DeExport>>(file())
+      return s && { ...s, data: { ...EMPTY_DE, ...s.data } }
     } catch {
       return null // unreadable: download again
     }
   },
   save: (s) => writeJsonAtomic(file(), s),
   empty: EMPTY_DE,
-  maxAge: MAX_AGE,
-  backoff: BACKOFF
+  maxAge: MAX_AGE
 })
 
-let mem: DeExport | null = null
-let peeked = false
-const listeners = new Set<() => void>()
-
-export function onDeExportUpdated(fn: () => void): void {
-  listeners.add(fn)
-}
-
-export async function loadDeExport(): Promise<DeExport> {
-  const data = await loader()
-  if (data !== mem && data.stamp) {
-    const notify = mem !== null || peeked // peek() callers got null before the first load
-    mem = data
-    if (notify) listeners.forEach((f) => f())
-  }
-  return data
-}
-
-export function peekDeExport(): DeExport | null {
-  peeked = true
-  void loadDeExport() // background refresh
-  return mem
-}
+export const onDeExportUpdated = cache.onUpdated
+export const loadDeExport = cache.load
+export const peekDeExport = cache.peek

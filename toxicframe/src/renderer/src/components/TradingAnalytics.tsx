@@ -1,6 +1,6 @@
 import { SearchBox as BaseSearchBox } from './SearchBox'
 import SortControl from './SortControl'
-import { buildLookup, slugForName } from '../itemLookup'
+import { buildLookup, slugForName } from '../../../backend/itemLookupCore'
 import NcCard from './NcCard'
 import { useEffect, useMemo, useState } from 'react'
 import Pic from './Pic'

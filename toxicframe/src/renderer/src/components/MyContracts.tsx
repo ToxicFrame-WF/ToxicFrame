@@ -17,8 +17,9 @@ import { matchContractRiven, staleStats, toContractItem, type ContractItem } fro
 import * as cache from '../apiCache'
 import RivenDetail from './RivenDetail'
 import { ownedWeapons, rivenView, weaponLookup } from '../rivenView'
+import { isRolledRiven } from '../rivens'
 import { matchListing, tagOf, type Filter } from '../rivenFilter'
-import { fairPrice } from '../rivenFair'
+import { fairPrice } from '../../../backend/rivenFair'
 
 // Riven contracts (warframe.market auctions): show, hide, edit, remove and list them from here.
 // tab icons: official wiki files (names verified 2026-11-27); the wiki has none for zaw or arch-gun
@@ -46,7 +47,7 @@ function inventoryRivenCounts(upgrades: unknown): Map<string, number> {
   const m = new Map<string, number>()
   if (!Array.isArray(upgrades)) return m
   for (const u of upgrades as { ItemType?: string; UpgradeFingerprint?: string }[]) {
-    if (!u.ItemType?.includes('/Randomized/') || !u.UpgradeFingerprint) continue
+    if (!u.ItemType || !isRolledRiven(u.ItemType) || !u.UpgradeFingerprint) continue
     try {
       const fp = JSON.parse(u.UpgradeFingerprint) as { compat?: string }
       if (fp.compat) m.set(fp.compat, (m.get(fp.compat) ?? 0) + 1)

@@ -1,4 +1,4 @@
-import { buildLookup, type ItemLookup } from '../renderer/src/itemLookup'
+import { buildLookup, type ItemLookup } from './itemLookupCore.ts'
 import { getItemMeta, peekItemMeta, type ItemMeta } from './itemMeta'
 import { getMarketStats } from './marketScan'
 

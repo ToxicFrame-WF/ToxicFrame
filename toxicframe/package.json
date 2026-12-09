@@ -1,6 +1,6 @@
 {
   "name": "toxicframe",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Warframe companion app",
   "type": "module",
   "author": "ToxicFrame",
@@ -12,6 +12,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "dev": "tauri dev",
+    "dev:debug": "node scripts/dev-debug.ts",
     "tauri": "tauri",
     "dev:tauri-web": "vite --config vite.tauri.config.mts",
     "build:tauri-web": "vite build --config vite.tauri.config.mts",

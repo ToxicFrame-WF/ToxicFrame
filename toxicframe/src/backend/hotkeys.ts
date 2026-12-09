@@ -3,7 +3,7 @@
 // held only while a panel shows, so it never steals the key from other apps.
 import { platform } from './platform/platform.ts'
 import { getPrefs, setPrefs, type AppPrefs } from './appPrefs.ts'
-import { validateAccelerator } from '../renderer/src/hotkeys.ts'
+import { validateAccelerator } from './hotkeyRules.ts'
 
 export type HotkeyName = 'interact' | 'toggle' | 'riven' | 'rewards'
 const PREF: Record<HotkeyName, keyof AppPrefs> = {

@@ -1,4 +1,4 @@
-import { dealKind } from '../rivenFair'
+import { dealKind } from '../../../backend/rivenFair'
 import { useEffect } from 'react'
 import type { Grade } from '../rivens'
 import DrainPolarity from './DrainPolarity'

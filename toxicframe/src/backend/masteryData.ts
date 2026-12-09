@@ -2,7 +2,7 @@
 // with the owned inventory (from the helper) to work out mastery rank, owned/mastered counts and
 // the best items left to rank up. All item-specific numbers live here so the renderer stays data-only.
 
-import { fallbackImage, imageFor } from './browseIcons'
+import { fallbackImage, imageFor, onIconsUpdated } from './browseIcons'
 import { onCatalogUpdated, peekCatalog } from './browseCatalog'
 import { loadRelics } from './gameData'
 import { cleanName, countsForMastery, vaultedItems } from './masteryCore'
@@ -48,6 +48,7 @@ function groupOf(pc: string): MasteryGroup {
 }
 
 onCatalogUpdated(resetMasteryCache)
+onIconsUpdated(resetMasteryCache)
 
 export function getMasteryCatalog(): MasteryCatalog {
   if (cache) return cache
